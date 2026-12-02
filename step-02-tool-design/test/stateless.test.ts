@@ -184,7 +184,7 @@ describe("notes tools", () => {
     await create("Page test 3");
 
     const first = await callTool(1, "list_notes", { limit: 1 });
-    const firstPage = first.result?.structuredContent as { notes: Array<{ id: string }>; count: number; nextCursor: string | null };
+    const firstPage = first.result?.structuredContent as { notes: Array<{ id: string }>; count: number; nextCursor?: string };
     expect(firstPage.count).toBe(1);
     expect(typeof firstPage.nextCursor).toBe("string");
     expect(firstPage.nextCursor).not.toBe("");
@@ -194,6 +194,24 @@ describe("notes tools", () => {
     const secondPage = second.result?.structuredContent as { notes: Array<{ id: string }> };
     expect(secondPage.notes).toHaveLength(1);
     expect(secondPage.notes[0]?.id).not.toBe(firstPage.notes[0]?.id);
+  });
+
+  it("a complete list has no nextCursor property", async () => {
+    await create("Complete list test");
+
+    // Follow the pages until the last one; the store may hold notes from other tests.
+    let cursor: string | undefined;
+    let last: Record<string, unknown> | undefined;
+    for (let page = 0; page < 20; page++) {
+      const res = await callTool(page + 1, "list_notes", cursor ? { limit: 50, cursor } : { limit: 50 });
+      expect(res.result?.isError).not.toBe(true);
+      last = res.result?.structuredContent;
+      cursor = last?.nextCursor as string | undefined;
+      if (cursor === undefined) break;
+    }
+
+    expect(last).toBeDefined();
+    expect(last).not.toHaveProperty("nextCursor");
   });
 
   it("tools/list shows exactly the four tools with the right hints", async () => {

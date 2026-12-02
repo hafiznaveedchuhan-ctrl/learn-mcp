@@ -81,7 +81,8 @@ export async function deleteNote(id: string): Promise<boolean> {
 
 export interface NotePage {
   notes: NoteSummary[];
-  nextCursor: string | null;
+  /** Present only when another page exists; left out when the list is complete (MCP pagination style). */
+  nextCursor?: string;
 }
 
 /** Throws if KV rejects the cursor; the tool turns that into a recoverable error. */
@@ -91,5 +92,6 @@ export async function listNotes(limit: number, cursor?: string): Promise<NotePag
     if (!key.metadata) return [];
     return [{ id: key.name.slice(KEY_PREFIX.length), ...key.metadata }];
   });
-  return { notes, nextCursor: page.list_complete ? null : page.cursor };
+  if (!page.list_complete && page.cursor) return { notes, nextCursor: page.cursor };
+  return { notes };
 }

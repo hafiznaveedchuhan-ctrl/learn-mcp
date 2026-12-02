@@ -70,7 +70,7 @@ function registerListNotes(server: McpServer): void {
       outputSchema: {
         notes: z.array(noteSummaryOutput),
         count: z.number().int(),
-        nextCursor: z.string().nullable(),
+        nextCursor: z.string().min(1).optional(),
       },
       annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     },
@@ -96,7 +96,12 @@ function registerListNotes(server: McpServer): void {
 
       return {
         content: [{ type: "text", text: lines.join("\n") }],
-        structuredContent: { notes: page.notes, count: page.notes.length, nextCursor: page.nextCursor },
+        // nextCursor is left out entirely when the list is complete, never sent as null.
+        structuredContent: {
+          notes: page.notes,
+          count: page.notes.length,
+          ...(page.nextCursor ? { nextCursor: page.nextCursor } : {}),
+        },
       };
     },
   );
