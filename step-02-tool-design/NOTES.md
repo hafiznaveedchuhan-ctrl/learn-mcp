@@ -79,6 +79,7 @@ npm run deploy
 - The text summary says "Showing 1 notes" for a single note (a grammar slip).
 - KV list is eventually consistent, so a note created in the last minute may not appear in `list_notes` yet.
 - In step 02 all callers share one notes store, because there are no users yet. Step 04 makes notes per user.
+- Commit 01efcf4 was made and pushed by Claude Code, not by me: I asked it to by mistake while it was in auto mode. From step 03, Claude Code is denied git commit and git push in its settings.
 
 ## Four questions
 
