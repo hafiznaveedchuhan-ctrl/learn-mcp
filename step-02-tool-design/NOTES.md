@@ -128,3 +128,9 @@ It didn't say that some clients pass only text to the model, or that schemas mus
 Two checks did:
 - Calling `list_notes` on the live server showed it was empty, which proved Claude had saved my first note to its own memory, not to my server.
 - The MCP Inspector's schema-portability warning caught the nullable `nextCursor`.
+
+
+## Reflection
+**Learned:** My server is already stateless, and that is exactly why the notes must live in Workers KV and not in memory. I also learned that the model picks a tool only from its name, description and schema, so the description is the real interface.
+**Hard:** I was confused that "a new McpServer per request" meant the URL works only once. I got past it by separating the permanent Worker and URL from the McpServer object that is created and thrown away on every request. My first Claude test also looked successful but saved to Claude's own memory; checking the live server with list_notes showed the truth.
+**Next on my own:** Read the MCP Resources and Prompts pages of the 2026-07-28 spec on modelcontextprotocol.io before Step 03.
