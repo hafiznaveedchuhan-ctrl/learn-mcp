@@ -1,2 +1,9 @@
-# Step 01 needs no secrets. Later steps add values here.
 # Copy this file to .dev.vars for local development (never commit .dev.vars).
+# Generate your own secret in a terminal with `npx auth secret` and paste it below.
+
+# Signs cookies and Better Auth's signed OAuth query; encrypts signing keys.
+# Use a DIFFERENT value for the deployed Worker (`npx wrangler secret put BETTER_AUTH_SECRET`).
+BETTER_AUTH_SECRET=replace-with-output-of-npx-auth-secret
+
+# Local dev runs on this origin; it overrides the deployed URL in wrangler.jsonc.
+BETTER_AUTH_URL=http://localhost:8787

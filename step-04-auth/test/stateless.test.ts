@@ -1,9 +1,17 @@
 import { exports } from "cloudflare:workers";
 import { createMcpHandler as createSdkMcpHandler } from "@modelcontextprotocol/server";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { createServer } from "../src/server";
+import { MCP_URL, connectNewUser } from "./oauth";
 
 const PROTOCOL_VERSION = "2026-07-28";
+
+// Since step 04, /mcp needs a token. These tests sign one user in through the
+// real OAuth flow (see test/oauth.ts) and send that user's token on every call.
+let token = "";
+beforeAll(async () => {
+  ({ token } = await connectNewUser("Test User"));
+});
 
 interface ToolResult {
   isError?: boolean;
@@ -38,8 +46,9 @@ async function mcpRequest<R>(id: number, method: string, params: Record<string, 
     "Mcp-Method": method,
   };
   if (name) headers["Mcp-Name"] = name;
+  headers.Authorization = `Bearer ${token}`;
 
-  const response = await exports.default.fetch("http://example.com/mcp", {
+  const response = await exports.default.fetch(MCP_URL, {
     method: "POST",
     headers,
     body: JSON.stringify({
@@ -367,7 +376,8 @@ function rpc(id: number, method: string, params: Record<string, unknown>, name?:
     "Mcp-Method": method,
   };
   if (name) headers["Mcp-Name"] = name;
-  return new Request("http://example.com/mcp", {
+  headers.Authorization = `Bearer ${token}`;
+  return new Request(MCP_URL, {
     method: "POST",
     headers,
     body: JSON.stringify({

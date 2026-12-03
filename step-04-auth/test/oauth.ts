@@ -1,0 +1,166 @@
+/**
+ * Test helpers that get REAL access tokens, the same way Claude or ChatGPT do:
+ * sign up, register an OAuth client (DCR), authorize with PKCE, consent, and
+ * exchange the code for a token minted for https://example.com/mcp.
+ *
+ * Also a helper that signs arbitrary JWTs with the server's own keys, to prove
+ * that a correctly signed token is still refused when its audience or company
+ * is wrong.
+ */
+import { env, exports } from "cloudflare:workers";
+import { createAuth } from "../src/auth";
+
+export const BASE = "https://example.com";
+export const MCP_URL = `${BASE}/mcp`;
+const REDIRECT_URI = "https://client.example/callback";
+
+export interface Connection {
+  token: string;
+  userId: string;
+  orgId: string;
+}
+
+function fetchWorker(path: string, init: RequestInit = {}): Promise<Response> {
+  return exports.default.fetch(new Request(`${BASE}${path}`, { redirect: "manual", ...init }));
+}
+
+/** Keeps the name=value part of each Set-Cookie, like a browser would. */
+function cookiesFrom(response: Response): string {
+  return response.headers
+    .getSetCookie()
+    .map((c) => c.split(";")[0])
+    .join("; ");
+}
+
+function base64Url(bytes: ArrayBuffer | Uint8Array): string {
+  const array = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  return btoa(String.fromCharCode(...array)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+async function pkce(): Promise<{ verifier: string; challenge: string }> {
+  const verifier = base64Url(crypto.getRandomValues(new Uint8Array(32)));
+  const challenge = base64Url(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier)));
+  return { verifier, challenge };
+}
+
+/** Decodes a JWT payload WITHOUT verifying it: only to read what the server put in. */
+export function decodeJwt(token: string): Record<string, unknown> {
+  const payload = token.split(".")[1] ?? "";
+  return JSON.parse(atob(payload.replace(/-/g, "+").replace(/_/g, "/")));
+}
+
+async function expectOk(response: Response, step: string): Promise<void> {
+  if (!response.ok && (response.status < 300 || response.status >= 400)) {
+    throw new Error(`${step} failed: HTTP ${response.status} ${await response.text()}`);
+  }
+}
+
+/** Signs up a new user (which also creates their personal company). Returns the session cookie. */
+export async function signUp(email: string, name: string, password = "correct-horse-battery"): Promise<string> {
+  const response = await fetchWorker("/api/auth/sign-up/email", {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: BASE },
+    body: JSON.stringify({ email, name, password }),
+  });
+  await expectOk(response, "sign-up");
+  return cookiesFrom(response);
+}
+
+/** Registers a public OAuth client with Dynamic Client Registration, like an MCP client without CIMD. */
+export async function registerClient(): Promise<string> {
+  const response = await fetchWorker("/api/auth/oauth2/register", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      client_name: "vitest MCP client",
+      redirect_uris: [REDIRECT_URI],
+      token_endpoint_auth_method: "none",
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+    }),
+  });
+  await expectOk(response, "client registration");
+  const body = (await response.json()) as { client_id: string };
+  return body.client_id;
+}
+
+/** Runs authorize -> consent -> token for a signed-in user and returns the access token. */
+export async function authorize(cookie: string, clientId: string): Promise<string> {
+  const { verifier, challenge } = await pkce();
+  const query = new URLSearchParams({
+    response_type: "code",
+    client_id: clientId,
+    redirect_uri: REDIRECT_URI,
+    scope: "openid profile email offline_access",
+    state: crypto.randomUUID(),
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    resource: MCP_URL,
+  });
+
+  // 1. Authorize. A signed-in user with one company goes straight to the consent page.
+  const authz = await fetchWorker(`/api/auth/oauth2/authorize?${query}`, { headers: { cookie } });
+  const consentUrl = new URL(authz.headers.get("location") ?? "", BASE);
+  if (consentUrl.pathname !== "/consent") {
+    throw new Error(`authorize: expected a redirect to /consent, got ${authz.status} ${consentUrl.href}`);
+  }
+
+  // 2. Consent, forwarding the signed query exactly as the consent page does.
+  const consent = await fetchWorker("/api/auth/oauth2/consent", {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json", cookie, origin: BASE },
+    body: JSON.stringify({ accept: true, oauth_query: consentUrl.search.slice(1) }),
+  });
+  await expectOk(consent, "consent");
+  const consentBody = (await consent.json()) as { url?: string; redirect_uri?: string };
+  const redirect = new URL(consentBody.url ?? consentBody.redirect_uri ?? "");
+  const code = redirect.searchParams.get("code");
+  if (!code) throw new Error(`consent: no code in ${redirect.href}`);
+
+  // 3. Exchange the code (with the PKCE verifier) for an access token for /mcp.
+  const token = await fetchWorker("/api/auth/oauth2/token", {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: REDIRECT_URI,
+      client_id: clientId,
+      code_verifier: verifier,
+      resource: MCP_URL,
+    }),
+  });
+  await expectOk(token, "token exchange");
+  const tokenBody = (await token.json()) as { access_token: string };
+  return tokenBody.access_token;
+}
+
+let sharedClientId: string | undefined;
+
+/** Signs up a fresh user and connects them like an MCP client would. */
+export async function connectNewUser(name: string): Promise<Connection> {
+  const email = `${name.toLowerCase().replace(/\W+/g, "-")}-${crypto.randomUUID()}@example.com`;
+  const cookie = await signUp(email, name);
+  sharedClientId ??= await registerClient();
+  const token = await authorize(cookie, sharedClientId);
+  const claims = decodeJwt(token);
+  return { token, userId: String(claims.sub), orgId: String(claims.org_id) };
+}
+
+/**
+ * Signs a JWT with the server's OWN signing keys (Better Auth's jwt plugin).
+ * Used only to build tokens that are validly signed but wrong in another way.
+ */
+export async function signWithServerKeys(payload: Record<string, unknown>): Promise<string> {
+  const auth = createAuth({
+    AUTH_DB: env.AUTH_DB,
+    BETTER_AUTH_SECRET: env.BETTER_AUTH_SECRET,
+    BETTER_AUTH_URL: env.BETTER_AUTH_URL,
+  });
+  // Same issuer as real access tokens (<BETTER_AUTH_URL>/api/auth), so the ONLY
+  // thing wrong with these tokens is what each test changes on purpose.
+  const { token } = await auth.api.signJWT({
+    body: { payload, overrideOptions: { jwt: { issuer: `${BASE}/api/auth` } } },
+  });
+  return token;
+}

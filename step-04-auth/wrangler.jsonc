@@ -7,9 +7,27 @@
   // compatibility is on by default for dates from 2026-08-04.
   "compatibility_date": "2026-12-03",
   "observability": { "enabled": true },
+  // Some dependencies import "zod" and others "zod/v4". Without this alias the
+  // bundle gets two copies of Zod and the Worker fails at startup with
+  // "ZodLazy is not a constructor". Pointing both at one copy fixes it.
+  "alias": { "zod/v4": "zod" },
+  // Public origin of this Worker: Better Auth's base URL, and the base of the
+  // MCP resource (<BETTER_AUTH_URL>/mcp) that every access token is minted for.
+  // Not a secret. Local dev overrides it in .dev.vars (http://localhost:8787).
+  "vars": { "BETTER_AUTH_URL": "https://learn-mcp-step-04.hafiznaveedchuhan.workers.dev" },
   // Notes live in Workers KV, never in the Worker's memory.
   // Step 04 has its OWN namespace, learn-mcp-step-04-notes, created with
   // `npx wrangler kv namespace create learn-mcp-step-04-notes`. Never reuse
   // step 02/03's id. Local dev and tests use a simulated KV.
-  "kv_namespaces": [{ "binding": "NOTES", "id": "dd40d880001344598c96e31dd6b099d2" }]
+  "kv_namespaces": [{ "binding": "NOTES", "id": "dd40d880001344598c96e31dd6b099d2" }],
+  // Better Auth's database (users, sessions, OAuth clients, companies, members).
+  // D1 holds auth data only; notes stay in KV. Created with
+  // `npx wrangler d1 create learn-mcp-step-04-auth`.
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-04-auth",
+      "database_id": "3da65cea-c3aa-4528-a6c6-9eed83e4f444"
+    }
+  ]
 }
