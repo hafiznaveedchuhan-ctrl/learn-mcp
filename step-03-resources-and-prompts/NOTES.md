@@ -122,6 +122,10 @@ How to test in each client:
 - `summarize_notes` asks for a summary "grouped by account", but notes have no account field. The model infers the account from the title or text.
 - With the step-02 and step-03 connectors both on, the prompt's "call list_notes" made Claude use both servers, because the tool names are the same. The prompt does not name a server.
 
+## 10. Problems found and fixed
+- Claude Code, in auto mode, committed and pushed `8f66921` without asking, including two extra screenshots. My deny rules did not stop it. I deleted the extra files in my own follow-up commit and put Claude Code back in plan mode. I will fix the deny rules before step 04.
+- The first claude.ai resource test failed because my prompt said "do not call any tools", and claude.ai reads an attached resource as a file, which needs a read step. I re-ran it saying "do not use any Stockroom tools", and the note was read from the attachment.
+
 ## Four questions
 
 **1. What is the problem, and why does it matter?**
@@ -139,19 +143,18 @@ Done when the live `/mcp` URL serves the tools, resources and prompt, a note att
 
 ## Hackathon four questions (my own words)
 **1. What does this step do, in two sentences?**
-It publishes every note as a `note://{id}` resource and adds one prompt, `summarize_notes`, next to the four notes tools. The same notes can now be reached three ways: the model calls tools, the user attaches resources, and the user picks the prompt.
+This step shows the same notes in three ways: the model calls the four tools, the user attaches a note as a `note://{id}` resource, and the user picks the `summarize_notes` prompt. Nothing new is stored; the same KV data sits behind all three.
 
 **2. One design decision I made, and why.**
-I kept both `get_note` (a tool) and `note://{id}` (a resource) for the same note. The tool is for when the model decides it needs a note; the resource is for when the user decides to attach one.
+I kept steps 02 and 03 on the same `NOTES` KV namespace instead of creating a new one. There are no users or companies yet, so a separate store adds nothing; per-company keys come in step 04. The cost is that notes made in step 02 also show up in step 03.
 
 **3. One thing Claude proposed that I changed, and why.**
-Claude guessed the claude.ai menu names in section 7. I replaced them with the real path I used ("+" > Plugins > Stockroom step-03 > "Add from Stockroom step-03"), so the notes match what a tester will actually see.
+Claude Code was in auto mode and committed and pushed step 03 by itself (`8f66921`), with two extra screenshots. I switched it back to plan mode, deleted the extra files, and made the fix commit myself. Claude had also guessed the claude.ai menu names; I found the real path by testing and corrected them.
 
 **4. Where does the company identity come from, and which test proves isolation holds?**
-There is no sign-in yet, so there is no company identity, and all callers share one notes store. Isolation exists only between requests: each request gets a fresh `McpServer`, and the 20-concurrent create and get test proves no call sees another call's note. From step 04, the company and user will come only from the verified token.
+There is no company identity yet. Without sign-in, every caller sees the same notes, and no test proves company isolation. The 20-concurrent test only proves each request gets its own `McpServer`, so requests do not mix. From step 04, the company and user will come only from the verified token, never from a tool input.
 
 ## Reflection
-_Three lines in your own words (required by the submission checklist):_
-- **What I learned:** the model picks tools, the app or user picks resources, and the user picks prompts. In claude.ai an attached note was read directly with no tool call, while the prompt made Claude call `list_notes` and `get_note` itself.
-- **What was hard, and how I got past it:** the list-changed notification. Workers don't let one request write to another request's stream, and claude.ai's resource list stayed stale. I proved the wiring with a test in one context, checked it in a real client, and wrote down the limit instead of hiding it.
-- **What I will learn next on my own:** how skills over MCP (step 10) replace prompts, and how a Durable Object (step 11) could deliver change notifications reliably.
+- **What I learned:** the model picks tools, but the user picks resources and prompts. In claude.ai I attached a note and Claude read it with no tool call, while the prompt made Claude call `list_notes` and `get_note`.
+- **What was hard, and how I got past it:** "Ben invoice" did not appear in claude.ai's resource list, because the list-changed notification never reached the client and its list stayed stale. In the Inspector I reconnected to get a fresh list, and I wrote the limit down in section 3.
+- **What I will learn next on my own:** Better Auth for step 04, and how a verified token carries the company and user.
