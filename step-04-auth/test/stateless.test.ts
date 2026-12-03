@@ -3,6 +3,7 @@ import { createMcpHandler as createSdkMcpHandler } from "@modelcontextprotocol/s
 import { beforeAll, describe, expect, it } from "vitest";
 import { createServer } from "../src/server";
 import { MCP_URL, connectNewUser } from "./oauth";
+import { toAuthInfo } from "../src/identity";
 
 const PROTOCOL_VERSION = "2026-07-28";
 
@@ -225,7 +226,7 @@ describe("notes tools", () => {
     expect(last).not.toHaveProperty("nextCursor");
   });
 
-  it("tools/list shows exactly the four tools with the right hints", async () => {
+  it("tools/list shows exactly the five tools with the right hints", async () => {
     const res = await mcpRequest<{ tools: ListedTool[] }>(1, "tools/list", {});
     const tools = res.result?.tools ?? [];
     const hints = Object.fromEntries(
@@ -236,6 +237,7 @@ describe("notes tools", () => {
       get_note: [true, false],
       create_note: [false, false],
       delete_note: [false, true],
+      list_company_members: [true, false],
     });
   });
 });
@@ -441,20 +443,25 @@ describe("list-changed notification", () => {
     const handler = createSdkMcpHandler(() =>
       createServer({ notesChanged: () => handler.notify.resourcesChanged() }),
     );
+    // This SDK handler sits outside the Worker's token check, so the test hands it
+    // a verified identity directly, the same shape src/index.ts builds.
+    const identity = { userId: "notify-test-user", orgId: "notify-test-org", role: "member" as const };
+    const authInfo = toAuthInfo("test-token", { sub: identity.userId }, MCP_URL, identity);
 
-    const listen = await handler.fetch(rpc(1, "subscriptions/listen", LISTEN_PARAMS));
+    const listen = await handler.fetch(rpc(1, "subscriptions/listen", LISTEN_PARAMS), { authInfo });
     const stream = streamReader(listen);
     try {
       await stream.until("notifications/subscriptions/acknowledged");
 
       const created = await handler.fetch(
         rpc(2, "tools/call", { name: "create_note", arguments: { title: "Notify test", body: "text" } }, "create_note"),
+        { authInfo },
       );
       const createdBody = await parseBody<ToolResult>(created);
       const id = createdBody.result?.structuredContent?.id as string;
       await stream.until("notifications/resources/list_changed");
 
-      await handler.fetch(rpc(3, "tools/call", { name: "delete_note", arguments: { id } }, "delete_note"));
+      await handler.fetch(rpc(3, "tools/call", { name: "delete_note", arguments: { id } }, "delete_note"), { authInfo });
       await stream.until("notifications/resources/list_changed", 2);
     } finally {
       await stream.cancel();

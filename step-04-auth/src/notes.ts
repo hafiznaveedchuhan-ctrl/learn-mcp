@@ -9,8 +9,10 @@ import { z } from "zod";
  * answers the next call and would vanish when that copy restarts. Every copy
  * reads the same KV namespace.
  *
- * Key format: note:<uuid>. Step 04 makes keys per user
- * (org:<orgId>:user:<userId>:note:<id>); step 02 has no users yet.
+ * Key format (step 04): org:<orgId>:user:<userId>:note:<uuid>.
+ * The company and user come ONLY from the verified identity (src/identity.ts),
+ * never from tool input. ownerPrefix() below is the ONLY place a KV key is
+ * built, so no code path can read or list another user's notes by accident.
  */
 
 export const NOTE_CATEGORIES = ["call", "meeting", "follow_up", "general"] as const;
@@ -31,10 +33,28 @@ export type Note = z.infer<typeof NoteSchema>;
 export type NoteSummary = Omit<Note, "body">;
 type NoteMetadata = Omit<NoteSummary, "id">;
 
-const KEY_PREFIX = "note:";
+/** Whose notes: the verified company and user of the current request. */
+export interface NoteOwner {
+  orgId: string;
+  userId: string;
+}
 
-export function noteKey(id: string): string {
-  return `${KEY_PREFIX}${id}`;
+/**
+ * The KV prefix for one user's notes in one company:
+ * org:<orgId>:user:<userId>:note:
+ *
+ * The ONLY function that builds a KV key string. It refuses an empty ID or one
+ * containing ":", so one owner's prefix can never also match another owner's keys.
+ */
+export function ownerPrefix(owner: NoteOwner): string {
+  for (const [name, value] of [["orgId", owner.orgId], ["userId", owner.userId]] as const) {
+    if (!value || value.includes(":")) throw new Error(`Invalid ${name} for a notes key`);
+  }
+  return `org:${owner.orgId}:user:${owner.userId}:note:`;
+}
+
+export function noteKey(owner: NoteOwner, id: string): string {
+  return `${ownerPrefix(owner)}${id}`;
 }
 
 /**
@@ -50,7 +70,10 @@ export function asUserData(text: string): string {
   return `«${neutralised}»`;
 }
 
-export async function createNote(input: { title: string; body: string; category: NoteCategory }): Promise<Note> {
+export async function createNote(
+  owner: NoteOwner,
+  input: { title: string; body: string; category: NoteCategory },
+): Promise<Note> {
   const note: Note = {
     id: crypto.randomUUID(),
     title: input.title,
@@ -59,20 +82,24 @@ export async function createNote(input: { title: string; body: string; category:
     createdAt: new Date().toISOString(),
   };
   const metadata: NoteMetadata = { title: note.title, category: note.category, createdAt: note.createdAt };
-  await env.NOTES.put(noteKey(note.id), JSON.stringify(note), { metadata });
+  await env.NOTES.put(noteKey(owner, note.id), JSON.stringify(note), { metadata });
   return note;
 }
 
-/** Returns null when no note has this id (or the stored value is not a valid note). */
-export async function getNote(id: string): Promise<Note | null> {
-  const raw = await env.NOTES.get(noteKey(id), "json");
+/**
+ * Returns null when this owner has no note with this id (or the stored value is
+ * not a valid note). Another user's id is just "not found": it only looks under
+ * the owner's own prefix, so it never reveals whether that note exists.
+ */
+export async function getNote(owner: NoteOwner, id: string): Promise<Note | null> {
+  const raw = await env.NOTES.get(noteKey(owner, id), "json");
   const parsed = NoteSchema.safeParse(raw);
   return parsed.success ? parsed.data : null;
 }
 
-/** Returns false when no note has this id. */
-export async function deleteNote(id: string): Promise<boolean> {
-  const key = noteKey(id);
+/** Returns false when this owner has no note with this id. */
+export async function deleteNote(owner: NoteOwner, id: string): Promise<boolean> {
+  const key = noteKey(owner, id);
   // KV delete succeeds even for a missing key, so check first to report not-found.
   if ((await env.NOTES.get(key)) === null) return false;
   await env.NOTES.delete(key);
@@ -85,12 +112,16 @@ export interface NotePage {
   nextCursor?: string;
 }
 
-/** Throws if KV rejects the cursor; the tool turns that into a recoverable error. */
-export async function listNotes(limit: number, cursor?: string): Promise<NotePage> {
-  const page = await env.NOTES.list<NoteMetadata>({ prefix: KEY_PREFIX, limit, cursor });
+/**
+ * Lists only this owner's notes (KV list with the owner's prefix).
+ * Throws if KV rejects the cursor; the tool turns that into a recoverable error.
+ */
+export async function listNotes(owner: NoteOwner, limit: number, cursor?: string): Promise<NotePage> {
+  const prefix = ownerPrefix(owner);
+  const page = await env.NOTES.list<NoteMetadata>({ prefix, limit, cursor });
   const notes = page.keys.flatMap((key): NoteSummary[] => {
     if (!key.metadata) return [];
-    return [{ id: key.name.slice(KEY_PREFIX.length), ...key.metadata }];
+    return [{ id: key.name.slice(prefix.length), ...key.metadata }];
   });
   if (!page.list_complete && page.cursor) return { notes, nextCursor: page.cursor };
   return { notes };

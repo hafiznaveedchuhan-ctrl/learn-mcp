@@ -55,15 +55,23 @@ async function expectOk(response: Response, step: string): Promise<void> {
   }
 }
 
-/** Signs up a new user (which also creates their personal company). Returns the session cookie. */
-export async function signUp(email: string, name: string, password = "correct-horse-battery"): Promise<string> {
+export interface SignedUpUser {
+  cookie: string;
+  userId: string;
+  email: string;
+}
+
+/** Signs up a new user (which also creates their personal company). Returns their session cookie. */
+export async function signUpUser(name: string, password = "correct-horse-battery"): Promise<SignedUpUser> {
+  const email = `${name.toLowerCase().replace(/\W+/g, "-")}-${crypto.randomUUID()}@example.com`;
   const response = await fetchWorker("/api/auth/sign-up/email", {
     method: "POST",
     headers: { "content-type": "application/json", origin: BASE },
     body: JSON.stringify({ email, name, password }),
   });
   await expectOk(response, "sign-up");
-  return cookiesFrom(response);
+  const body = (await response.json()) as { user: { id: string } };
+  return { cookie: cookiesFrom(response), userId: body.user.id, email };
 }
 
 /** Registers a public OAuth client with Dynamic Client Registration, like an MCP client without CIMD. */
@@ -84,8 +92,11 @@ export async function registerClient(): Promise<string> {
   return body.client_id;
 }
 
-/** Runs authorize -> consent -> token for a signed-in user and returns the access token. */
-export async function authorize(cookie: string, clientId: string): Promise<string> {
+/**
+ * Runs authorize -> (company picker) -> consent -> token for a signed-in user and
+ * returns the access token. `orgId` is the company to pick when the user has 2+.
+ */
+export async function authorize(cookie: string, clientId: string, orgId?: string): Promise<string> {
   const { verifier, challenge } = await pkce();
   const query = new URLSearchParams({
     response_type: "code",
@@ -98,9 +109,30 @@ export async function authorize(cookie: string, clientId: string): Promise<strin
     resource: MCP_URL,
   });
 
-  // 1. Authorize. A signed-in user with one company goes straight to the consent page.
+  // 1. Authorize. A user with one company goes straight to the consent page;
+  //    a user with 2+ companies is sent to the company picker first.
   const authz = await fetchWorker(`/api/auth/oauth2/authorize?${query}`, { headers: { cookie } });
-  const consentUrl = new URL(authz.headers.get("location") ?? "", BASE);
+  let consentUrl = new URL(authz.headers.get("location") ?? "", BASE);
+
+  if (consentUrl.pathname === "/select-company") {
+    if (!orgId) throw new Error("authorize: the server asked to pick a company, but the test gave none");
+    // Exactly what the /select-company page does: set the active company, then continue.
+    const setActive = await fetchWorker("/api/auth/organization/set-active", {
+      method: "POST",
+      headers: { "content-type": "application/json", cookie, origin: BASE },
+      body: JSON.stringify({ organizationId: orgId }),
+    });
+    await expectOk(setActive, "set-active");
+    const next = await fetchWorker("/api/auth/oauth2/continue", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json", cookie, origin: BASE },
+      body: JSON.stringify({ postLogin: true, oauth_query: consentUrl.search.slice(1) }),
+    });
+    await expectOk(next, "continue after picking a company");
+    const nextBody = (await next.json()) as { url?: string };
+    consentUrl = new URL(nextBody.url ?? "", BASE);
+  }
+
   if (consentUrl.pathname !== "/consent") {
     throw new Error(`authorize: expected a redirect to /consent, got ${authz.status} ${consentUrl.href}`);
   }
@@ -137,14 +169,46 @@ export async function authorize(cookie: string, clientId: string): Promise<strin
 
 let sharedClientId: string | undefined;
 
-/** Signs up a fresh user and connects them like an MCP client would. */
-export async function connectNewUser(name: string): Promise<Connection> {
-  const email = `${name.toLowerCase().replace(/\W+/g, "-")}-${crypto.randomUUID()}@example.com`;
-  const cookie = await signUp(email, name);
+/** Connects a signed-in user like an MCP client would, optionally picking a company. */
+export async function connect(cookie: string, orgId?: string): Promise<Connection> {
   sharedClientId ??= await registerClient();
-  const token = await authorize(cookie, sharedClientId);
+  const token = await authorize(cookie, sharedClientId, orgId);
   const claims = decodeJwt(token);
   return { token, userId: String(claims.sub), orgId: String(claims.org_id) };
+}
+
+/** Signs up a fresh user and connects them (to their personal company). */
+export async function connectNewUser(name: string): Promise<Connection> {
+  const user = await signUpUser(name);
+  return connect(user.cookie);
+}
+
+let testAuth: ReturnType<typeof createAuth> | undefined;
+
+/** A Better Auth instance on the test D1, for server-only admin actions in test setup. */
+export function serverAuth(): ReturnType<typeof createAuth> {
+  testAuth ??= createAuth({
+    AUTH_DB: env.AUTH_DB,
+    BETTER_AUTH_SECRET: env.BETTER_AUTH_SECRET,
+    BETTER_AUTH_URL: env.BETTER_AUTH_URL,
+  });
+  return testAuth;
+}
+
+/** Creates a named company with `userId` as its creator (admin). Returns its id. */
+export async function createCompany(userId: string, name: string): Promise<string> {
+  const org = await serverAuth().api.createOrganization({
+    body: { name, slug: `${name.toLowerCase().replace(/\W+/g, "-")}-${crypto.randomUUID()}`, userId },
+  });
+  if (!org) throw new Error(`could not create company ${name}`);
+  return org.id;
+}
+
+/** Adds a user to a company with a role, like an admin adding staff. Returns the member id. */
+export async function addMember(orgId: string, userId: string, role: "member" | "admin"): Promise<string> {
+  const member = await serverAuth().api.addMember({ body: { organizationId: orgId, userId, role } });
+  if (!member) throw new Error("could not add member");
+  return member.id;
 }
 
 /**
@@ -152,11 +216,7 @@ export async function connectNewUser(name: string): Promise<Connection> {
  * Used only to build tokens that are validly signed but wrong in another way.
  */
 export async function signWithServerKeys(payload: Record<string, unknown>): Promise<string> {
-  const auth = createAuth({
-    AUTH_DB: env.AUTH_DB,
-    BETTER_AUTH_SECRET: env.BETTER_AUTH_SECRET,
-    BETTER_AUTH_URL: env.BETTER_AUTH_URL,
-  });
+  const auth = serverAuth();
   // Same issuer as real access tokens (<BETTER_AUTH_URL>/api/auth), so the ONLY
   // thing wrong with these tokens is what each test changes on purpose.
   const { token } = await auth.api.signJWT({
