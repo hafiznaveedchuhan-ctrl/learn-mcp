@@ -63,8 +63,18 @@ export function createAuth(env: AuthEnv, database: BetterAuthOptions["database"]
     // not mint tokens that could pass for OAuth access tokens.
     disabledPaths: ["/token"],
 
-    // Rate limiting and logs use the real client IP that Cloudflare forwards.
+    // Rate limiting and logs use the real client IP. Cloudflare sets
+    // cf-connecting-ip itself at the edge, so a client cannot spoof it.
     advanced: { ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] } },
+
+    // Turned on explicitly. Better Auth's default is "on only when NODE_ENV is
+    // production", and Workers have no NODE_ENV, so without this the deployed
+    // server had NO limits on sign-in, sign-up or client registration. Counters
+    // live in D1 (the rateLimit table, migrations/0002), not in memory: many
+    // copies of this Worker run at once, and each has its own memory.
+    // Built-in rules: sign-in/sign-up 3 per 10 s per IP; /oauth2/register 5 per
+    // minute; /oauth2/token 20 per minute; everything else 100 per 10 s.
+    rateLimit: { enabled: true, storage: "database" },
 
     databaseHooks: {
       user: {

@@ -97,3 +97,33 @@ export function requireIdentity(ctx: CallContext): Identity {
 function refuse(message: string): IdentityResult {
   return { ok: false, response: forbidden(message) };
 }
+
+/**
+ * True when the token's protected header says it is an OAuth access token
+ * (`typ: at+jwt`, RFC 9068). Call this only AFTER the signature is verified, so
+ * the header is trusted. Our signing keys also sign other JWTs (for example
+ * session JWTs from Better Auth's jwt plugin); this makes sure none of those
+ * can ever be used on /mcp, even if one had the right audience.
+ */
+export function isAccessTokenJwt(token: string): boolean {
+  try {
+    const header = JSON.parse(atob((token.split(".")[0] ?? "").replace(/-/g, "+").replace(/_/g, "/"))) as { typ?: unknown };
+    const typ = typeof header.typ === "string" ? header.typ.toLowerCase() : "";
+    return typ === "at+jwt" || typ === "application/at+jwt";
+  } catch {
+    return false;
+  }
+}
+
+/** 401 in the same shape as the token check's own, so clients know to sign in again. */
+export function notAnAccessToken(resourceMetadataUrl: string): Response {
+  return Response.json(
+    { error: "invalid_token", error_description: "not an OAuth access token" },
+    {
+      status: 401,
+      headers: {
+        "WWW-Authenticate": `Bearer error="invalid_token", error_description="not an OAuth access token", resource_metadata="${resourceMetadataUrl}"`,
+      },
+    },
+  );
+}

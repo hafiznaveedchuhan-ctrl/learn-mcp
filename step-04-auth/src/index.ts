@@ -2,7 +2,7 @@ import { createMcpHandler } from "agents/mcp/server";
 import { createServer } from "./server";
 import { requireMcpAuth } from "@better-auth/mcp";
 import { AUTH_BASE_PATH, createAuth, mcpResourceUrl, type Auth, type AuthEnv } from "./auth";
-import { resolveIdentity, toAuthInfo } from "./identity";
+import { isAccessTokenJwt, notAnAccessToken, resolveIdentity, toAuthInfo } from "./identity";
 import { renderPage } from "./pages";
 
 // Called by create_note and delete_note. It publishes
@@ -39,18 +39,24 @@ function getAuth(env: Env): Auth {
  * No token or a bad one -> 401 with a WWW-Authenticate header whose
  * resource_metadata points at /.well-known/oauth-protected-resource/mcp, which
  * is how Claude and ChatGPT discover where to sign in.
+ * It also requires an `azp` claim; we additionally require the header
+ * typ "at+jwt", so no other JWT our keys sign can ever pass as an access token.
  */
 function getProtectedMcp(env: Env): (request: Request) => Promise<Response> {
   if (!protectedMcp) {
     const resource = mcpResourceUrl(env);
+    const resourceMetadataUrl = new URL("/.well-known/oauth-protected-resource/mcp", env.BETTER_AUTH_URL).href;
     protectedMcp = requireMcpAuth(
       getAuth(env),
       async (request, claims) => {
+        // The signature is verified by now, so the token's header can be trusted.
+        const token = request.headers.get("authorization")?.replace(/^(Bearer|DPoP)\s+/i, "") ?? "";
+        if (!isAccessTokenJwt(token)) return notAnAccessToken(resourceMetadataUrl);
+
         // Company from the verified token, role from D1 (every request).
         const result = await resolveIdentity(env.AUTH_DB, claims);
         if (!result.ok) return result.response; // 403: no MCP code or tool runs
 
-        const token = request.headers.get("authorization")?.replace(/^(Bearer|DPoP)\s+/i, "") ?? "";
         return handler.fetch(request, { authInfo: toAuthInfo(token, claims, resource, result.identity) });
       },
       { resource },

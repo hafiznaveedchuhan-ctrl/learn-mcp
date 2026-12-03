@@ -3,11 +3,16 @@
  * sign up, register an OAuth client (DCR), authorize with PKCE, consent, and
  * exchange the code for a token minted for https://example.com/mcp.
  *
- * Also a helper that signs arbitrary JWTs with the server's own keys, to prove
- * that a correctly signed token is still refused when its audience or company
- * is wrong.
+ * Also helpers that sign arbitrary JWTs with the server's own keys, to prove
+ * that a correctly signed token is still refused when its audience, company or
+ * token type is wrong.
+ *
+ * Rate limiting is on (src/auth.ts) and keyed by the client IP, so each
+ * simulated client gets its own random cf-connecting-ip, like real users on
+ * different networks. A test that wants one IP passes the header itself.
  */
 import { env, exports } from "cloudflare:workers";
+import { signJWT } from "better-auth/plugins/jwt";
 import { createAuth } from "../src/auth";
 
 export const BASE = "https://example.com";
@@ -20,8 +25,16 @@ export interface Connection {
   orgId: string;
 }
 
-function fetchWorker(path: string, init: RequestInit = {}): Promise<Response> {
-  return exports.default.fetch(new Request(`${BASE}${path}`, { redirect: "manual", ...init }));
+/** A random private IPv4 address, one per simulated client. */
+export function randomIp(): string {
+  const [a, b, c] = crypto.getRandomValues(new Uint8Array(3));
+  return `10.${a}.${b}.${c}`;
+}
+
+export function fetchWorker(path: string, init: RequestInit = {}): Promise<Response> {
+  const headers = new Headers(init.headers);
+  if (!headers.has("cf-connecting-ip")) headers.set("cf-connecting-ip", randomIp());
+  return exports.default.fetch(new Request(`${BASE}${path}`, { redirect: "manual", ...init, headers }));
 }
 
 /** Keeps the name=value part of each Set-Cookie, like a browser would. */
@@ -212,14 +225,27 @@ export async function addMember(orgId: string, userId: string, role: "member" | 
 }
 
 /**
- * Signs a JWT with the server's OWN signing keys (Better Auth's jwt plugin).
- * Used only to build tokens that are validly signed but wrong in another way.
+ * Signs a JWT with the server's OWN signing keys, shaped like a real access
+ * token (header typ "at+jwt", issuer <BETTER_AUTH_URL>/api/auth). Used only to
+ * build tokens that are validly signed but wrong in ONE way a test chooses.
  */
 export async function signWithServerKeys(payload: Record<string, unknown>): Promise<string> {
-  const auth = serverAuth();
-  // Same issuer as real access tokens (<BETTER_AUTH_URL>/api/auth), so the ONLY
-  // thing wrong with these tokens is what each test changes on purpose.
-  const { token } = await auth.api.signJWT({
+  const context = await serverAuth().$context;
+  // signJWT is Better Auth's own signer; it only needs the auth context. The
+  // cast is because its first parameter is a full endpoint context type.
+  return signJWT({ context } as Parameters<typeof signJWT>[0], {
+    options: { jwt: { issuer: `${BASE}/api/auth` } },
+    payload,
+    header: { typ: "at+jwt" },
+  });
+}
+
+/**
+ * Signs a JWT the way Better Auth's jwt plugin signs SESSION JWTs: same keys,
+ * but no typ "at+jwt" header. Even with a perfect audience it must not open /mcp.
+ */
+export async function signSessionStyleJwt(payload: Record<string, unknown>): Promise<string> {
+  const { token } = await serverAuth().api.signJWT({
     body: { payload, overrideOptions: { jwt: { issuer: `${BASE}/api/auth` } } },
   });
   return token;

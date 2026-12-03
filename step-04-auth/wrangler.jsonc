@@ -7,6 +7,12 @@
   // compatibility is on by default for dates from 2026-08-04.
   "compatibility_date": "2026-12-03",
   "observability": { "enabled": true },
+  // Serve ONLY the one workers.dev URL that BETTER_AUTH_URL names. Preview URLs
+  // (one per uploaded version) have a different host, but tokens are issued by
+  // and minted for <BETTER_AUTH_URL>/mcp, so sign-in there would be broken and
+  // each preview would be one more public copy of the server to worry about.
+  "workers_dev": true,
+  "preview_urls": false,
   // Some dependencies import "zod" and others "zod/v4". Without this alias the
   // bundle gets two copies of Zod and the Worker fails at startup with
   // "ZodLazy is not a constructor". Pointing both at one copy fixes it.
