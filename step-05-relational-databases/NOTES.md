@@ -1,10 +1,10 @@
-Live MCP URL: https://learn-mcp-step-05.hafiznaveedchuhan.workers.dev/mcp (placeholder: not deployed yet, prompt 7)
+Live MCP URL: https://learn-mcp-step-05.hafiznaveedchuhan.workers.dev/mcp
 
 # Step 05 notes: Relational databases and normal forms with Neon
 
 Business data now lives in Neon Postgres (branch `step-05`, with `step-05-dev` to experiment on and `step-05-test` / database `stockroom_test` for the test run). D1 still holds only sign-in data. The KV notes from steps 2 to 4 are gone.
 
-All numbers below come from the real migrations and tests (`npm test`: 64 passed), not from guesses.
+All numbers below come from the real migrations and tests (`npm test`: 82 passed), not from guesses.
 
 ## 1. The flat spreadsheet: `staging.flat_sales` (migration 0001)
 
@@ -139,14 +139,54 @@ erDiagram
     }
 ```
 
+## 9. The three read-only tools
+
+All SQL lives in `src/sales.ts` as fixed text, values are passed as parameters, and every query filters `WHERE org_id = $1` with the company from the token. No tool accepts SQL, a company or a user. All three are marked `readOnlyHint: true`. Names, emails and cities come back wrapped as user data («...»).
+
+| Tool | What it does |
+|---|---|
+| `describe_schema` | Tables, columns, primary keys, foreign keys, UNIQUE and CHECK rules, read from the Postgres catalog. No rows, no counts, no business data. |
+| `answer_business_question` | One of ten fixed questions: monthly_revenue, top_products, best_customers, revenue_by_category, customers_by_city, average_order_value, month_summary, top_products_in_month, customers_without_recent_orders, price_history. `limit` (1 to 20) and `month` (YYYY-MM) are checked before anything runs. |
+| `compare_designs` | Runs the same question on `staging.flat_sales` and on the normalized tables: customer_cities (Ayesha's two cities), total_revenue (list cells can't be summed), product_prices (Cooking Oil at 2300 and 2450). |
+
+`list_company_members` (admin only) is unchanged from step 04.
+
+## 10. Deployment
+
+- Migrations 0001 to 0004 applied cleanly on the fresh Neon branch `step-05` (`npm run db:migrate:step-05`).
+- D1 `learn-mcp-step-05-auth`: auth migrations 0001 and 0002 applied with `--remote`.
+- Secrets `BETTER_AUTH_SECRET` and `DATABASE_URL` (pooled string of `step-05`) set with `wrangler secret put`; never committed.
+- I signed in as a test user, found the company id in the remote D1, and seeded it: 4 categories, 11 products, 9 customers, 100 orders, 200 order items, 196 flat rows.
+- Live check: Claude and ChatGPT both returned the same top 3 customers: Ayesha General Store 200,640; Karachi Foods 197,300; Quetta Wholesale 194,280. The monthly revenue total (1,264,920) matches the category total. Screenshots: `claude.png`, `chatgpt.png`.
+
 ## Questions
 
-### 1.
+### 1. What does this step do, in two sentences?
+Step 05 moves Stockroom's business data out of KV notes and into Neon Postgres: a messy flat sales spreadsheet is normalized through 1NF, 2NF and 3NF into customers, categories, products, orders and order_items, with the company (org_id) in every key. Claude and ChatGPT read it only through three read-only tools (describe_schema, answer_business_question, compare_designs) that run fixed, parameterized SQL, never SQL written by the model.
 
-### 2.
+### 2. One design decision I made, and why.
+I put org_id inside every primary key and every foreign key, for example order_items references orders through (org_id, order_id). This means Postgres itself refuses a row that points at another company's row, so isolation does not depend only on my WHERE clauses. The test in `test/normalized.test.ts` that links company A's order to company B's customer proves Postgres rejects it.
 
-### 3.
+### 3. One thing Claude proposed that I changed, and why.
+Claude's first data plan dated the sample sales up to 2026-12-31, but the step was built on 2026-12-05, so the data would contain future sales and "this month" or "last month" answers would be wrong. I changed it to twelve full past months, 2025-12-01 to 2026-11-30, and a test checks that no order is after 2026-11-30. I also made `staging.flat_sales` carry org_id, because compare_designs reads the flat table and without it one company could see another's spreadsheet rows.
 
-### 4.
+### 4. Where does the company identity come from, and which test proves isolation holds?
+The company comes only from the verified sign-in token: the org_id claim, read with `requireIdentity(ctx).orgId`, with membership re-checked in D1 on every request. No tool takes a company, user or SQL input, and every query in `src/sales.ts` filters `WHERE org_id = $1` as a parameter. The test "cross-company: Ben's token sees none of Rosa's rows in describe_schema/answer_business_question/compare_designs" (`test/sales.test.ts`) proves it: Ben makes all 14 calls and gets none of Rosa's rows or her total, and the control shows Rosa's own token does see them.
+
+## Test results
+
+- 82 tests pass (7 files) against a dedicated test database: Neon branch `step-05-test`, database `stockroom_test`. The test setup refuses to run on any database not named `stockroom_test`, so `step-05` and `step-05-dev` can never be wiped.
+- Includes: the migration runner (order, checksum, rerun, rollback), the three anomalies, the 1NF/2NF/3NF counts and money totals, constraint refusals, a cross-company foreign key refused by Postgres, the seed run twice, the ten questions against hand-worked numbers (total 1150 over 4 orders, average 287.5), and the cross-company tool test with its control.
+
+## Problems found and fixed
+
+- `compatibility_date` is 2026-12-04, not the build day: the pinned workerd supports dates only up to 2026-12-04, and the tests failed with 2026-12-05.
+- Neon offered auto-delete after 1 day for new branches; I set every branch to never expire so the graded server keeps its data.
+- Connection strings: pooled for the Worker (many short connections), direct for the migration runner (it holds an advisory lock that a transaction pooler would drop). I checked every file with the password masked before using it, and `git check-ignore` before every commit.
+- `pg` prints an SSL-mode warning (`require` is treated as `verify-full`). The connection is already fully verified, so nothing is weaker; left as is.
 
 ## Reflection
+
+- What I learned: how normal forms keep each fact in one place, and how putting org_id in composite keys makes the database itself enforce tenant isolation.
+- What was hard and how I got past it: keeping five different connection strings (dev, step-05, test, pooled and direct) in the right git-ignored files; I checked each one with the password masked and confirmed with `git check-ignore` before every commit.
+- What I will learn next on my own: Postgres row-level security and Hyperdrive, which step 06 adds on top of this design.
