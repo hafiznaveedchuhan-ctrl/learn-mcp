@@ -5,7 +5,8 @@
  * that is always rolled back.
  */
 import { describe, expect, it } from "vitest";
-import { withDb } from "../src/db";
+// Step 06: these checks read the teaching tables (owner-only), so they use the owner.
+import { withOwnerDb as withDb } from "./owner-db";
 
 const DEMO = "demo-company";
 const AYESHA = "ayesha@ayeshastore.example";

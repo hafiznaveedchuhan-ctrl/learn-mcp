@@ -30,8 +30,24 @@
 		"BETTER_AUTH_URL": "https://learn-mcp-step-06.hafiznaveedchuhan.workers.dev"
 	},
 	// No KV in step 05: the notes from steps 2 to 4 are replaced by sales data in
-	// Neon Postgres. Its connection string is the DATABASE_URL secret (pooled):
-	// .dev.vars locally, `npx wrangler secret put DATABASE_URL` when deployed.
+	// Neon Postgres.
+	// Step 06: the Worker reaches Neon ONLY through Hyperdrive, which pools the
+	// connections, as the least-privilege stockroom_connector role (migration
+	// 0005). The connection string lives in the Hyperdrive config (created in the
+	// Cloudflare dashboard, step-06 branch, the role's DIRECT string), never here
+	// and never as a Worker secret.
+	// Query caching is OFF on that config: the cache keys on the query text, not
+	// on the company set inside the transaction, so it could hand one company's
+	// rows to another (book lesson 19.9).
+	// Local dev: `npm run dev` loads CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE
+	// from the git-ignored .env.local (Cloudflare's recommended way, so no
+	// credential is ever committed). Tests set it in vitest.config.ts.
+	"hyperdrive": [
+		{
+			"binding": "HYPERDRIVE",
+			"id": "REPLACE-WITH-HYPERDRIVE-ID-FROM-DASHBOARD"
+		}
+	],
 	// Better Auth's database (users, sessions, OAuth clients, companies, members).
 	// D1 holds auth data only. Step 06 has its OWN database, created with
 	// `npx wrangler d1 create learn-mcp-step-06-auth`.

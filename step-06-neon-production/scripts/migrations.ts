@@ -50,8 +50,14 @@ export const MIGRATIONS_TABLE = "public.schema_migrations";
  */
 const ADVISORY_LOCK_ID = 50_505;
 
+/**
+ * sha256 of the file with Windows line endings (CRLF) turned into LF first,
+ * so the same migration checked out on Windows and on Linux has the same
+ * checksum. A file that already uses LF hashes exactly as before, so the
+ * checksums already recorded on step-06 and step-06-dev stay valid.
+ */
 export function checksum(sql: string): string {
-  return createHash("sha256").update(sql).digest("hex");
+  return createHash("sha256").update(sql.replace(/\r\n/g, "\n")).digest("hex");
 }
 
 /** Reads db/migrations/*.sql in file-name order. Node only (the CLI and the test setup). */

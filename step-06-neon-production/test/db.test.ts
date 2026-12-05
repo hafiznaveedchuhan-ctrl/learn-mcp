@@ -7,9 +7,10 @@
  * runner_test.schema_migrations, so they never touch the real
  * public.schema_migrations that test/global-setup.ts filled.
  */
+import { env } from "cloudflare:workers";
 import { Client } from "pg";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
-import { databaseUrl, withDb } from "../src/db";
+import { withDb } from "../src/db";
 import {
   MIGRATIONS_TABLE,
   TEST_DATABASE_NAME,
@@ -76,7 +77,9 @@ describe("migration runner (scripts/migrations.ts)", () => {
 
   beforeEach(async () => {
     if (client) await client.end().catch(() => {});
-    client = new Client({ connectionString: databaseUrl() });
+    // Step 06: the runner is the OWNER's tool (it creates schemas); the Worker's
+    // connector role may not, so these tests connect as the owner.
+    client = new Client({ connectionString: env.TEST_OWNER_DATABASE_URL });
     client.on("error", (error) => console.error("pg client error (runner test):", error.message));
     await client.connect();
     await client.query("DROP SCHEMA IF EXISTS runner_test CASCADE; CREATE SCHEMA runner_test;");
@@ -113,6 +116,23 @@ describe("migration runner (scripts/migrations.ts)", () => {
     await runMigrations(client, [m1], { table: TABLE });
     const edited = { ...m1, sql: m1.sql.replace("name text", "title text") };
     await expect(runMigrations(client, [edited], { table: TABLE })).rejects.toThrow(/changed after it was applied/);
+  });
+
+  // Step 06: a Windows checkout may turn LF into CRLF. That is not an edit,
+  // so it must not trip the "changed after it was applied" guard.
+  it("checksum ignores Windows line endings (CRLF hashes the same as LF)", () => {
+    expect(checksum("SELECT 1;\r\nSELECT 2;\r\n")).toBe(checksum("SELECT 1;\nSELECT 2;\n"));
+    // A real change still changes the checksum.
+    expect(checksum("SELECT 1;\nSELECT 2;\n")).not.toBe(checksum("SELECT 1;\nSELECT 3;\n"));
+  });
+
+  it("a migration recorded with LF and rerun with CRLF is skipped, not refused", async () => {
+    const lf: Migration = { filename: "0001_lines.sql", sql: "CREATE TABLE runner_test.lines (id int);\nSELECT 1;\n" };
+    await runMigrations(client, [lf], { table: TABLE });
+    const crlf = { ...lf, sql: lf.sql.replace(/\n/g, "\r\n") };
+    expect(crlf.sql).not.toBe(lf.sql); // really different bytes
+    const again = await runMigrations(client, [crlf], { table: TABLE });
+    expect(again).toEqual({ applied: [], skipped: ["0001_lines.sql"] });
   });
 
   it("rolls back a failing file completely and records nothing for it", async () => {

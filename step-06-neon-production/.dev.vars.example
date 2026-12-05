@@ -8,7 +8,6 @@ BETTER_AUTH_SECRET=replace-with-output-of-npx-auth-secret
 # Local dev runs on this origin; it overrides the deployed URL in wrangler.jsonc.
 BETTER_AUTH_URL=http://localhost:8787
 
-# Neon Postgres, the business database (since step 05). Use the POOLED connection
-# string (its host contains "-pooler") of the step-06-dev branch for local dev.
-# Deployed: `npx wrangler secret put DATABASE_URL` with the pooled string of step-06.
-DATABASE_URL=postgresql://USER:PASSWORD@ep-example-pooler.REGION.aws.neon.tech/neondb?sslmode=require
+# Neon Postgres: step 06 has NO DATABASE_URL here or as a secret. The Worker
+# reaches Neon only through the HYPERDRIVE binding; for local dev its
+# connection string goes in .env.local (see .env.example).

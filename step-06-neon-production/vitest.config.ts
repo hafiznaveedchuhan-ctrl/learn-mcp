@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import { existsSync } from "node:fs";
 import { builtinModules } from "node:module";
 import { cloudflareTest, readD1Migrations } from "@cloudflare/vitest-plugin";
@@ -17,6 +18,20 @@ process.loadEnvFile(".env.test");
 const testDatabaseUrl = process.env.TEST_DATABASE_URL;
 if (!testDatabaseUrl) throw new Error(".env.test must define TEST_DATABASE_URL (see .env.example).");
 
+// Step 06: the Worker under test reaches the test database the way the real one
+// does, through its HYPERDRIVE binding, as the least-privilege connector role.
+// TEST_DATABASE_URL is the OWNER (it wipes and migrates the database); the
+// connector gets a fresh random password on every run, set on the test branch
+// by test/global-setup.ts, so no test password is ever stored or typed.
+// Miniflare reads the Hyperdrive connection string from this variable, the same
+// one `npm run dev` loads from .env.local. Nothing here is ever printed.
+const connectorPassword = randomBytes(24).toString("hex");
+process.env.STOCKROOM_TEST_CONNECTOR_PASSWORD = connectorPassword; // read by test/global-setup.ts
+const connectorUrl = new URL(testDatabaseUrl);
+connectorUrl.username = "stockroom_connector";
+connectorUrl.password = connectorPassword;
+process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE = connectorUrl.toString();
+
 // Runs the tests inside the real Workers runtime (workerd), using the same
 // wrangler config (and compatibility date) the Worker is deployed with.
 export default defineConfig({
@@ -31,8 +46,11 @@ export default defineConfig({
           BETTER_AUTH_SECRET: "test-only-secret-not-used-anywhere-else-0123456789",
           // https, so tokens are minted for https://example.com/mcp like a real deploy.
           BETTER_AUTH_URL: "https://example.com",
-          // The Worker under test talks to the test database, never step-06 or step-06-dev.
-          DATABASE_URL: testDatabaseUrl,
+          // TEST-ONLY: the owner's string, for test helpers that do the owner's
+          // work (fixtures, seeds, catalog checks; test/owner-db.ts). The Worker's
+          // own code never reads it: src/db.ts uses only the HYPERDRIVE binding.
+          // Both point at the test database, never step-06 or step-06-dev.
+          TEST_OWNER_DATABASE_URL: testDatabaseUrl,
         },
       },
     }),

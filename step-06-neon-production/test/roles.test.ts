@@ -1,0 +1,125 @@
+/**
+ * Step 06, Phase A: two roles, two jobs (db/migrations/0005_connector_role.sql).
+ *
+ *   owner      runs migrations and seeds (test/owner-db.ts in the tests).
+ *   connector  is the ONLY role the Worker uses, through its HYPERDRIVE binding
+ *              (src/db.ts). It must never bypass row-level security, change
+ *              the schema or TRUNCATE.
+ *
+ * Checked against the real test database: the catalog (pg_roles, privileges)
+ * and real attempts that must be refused.
+ */
+import { describe, expect, it } from "vitest";
+import { withDb } from "../src/db";
+import { CONNECTOR_ROLE, withOwnerDb } from "./owner-db";
+
+/** Every business table: any table in public or staging that has an org_id column. */
+async function orgTables(): Promise<string[]> {
+  return withOwnerDb(async (c) =>
+    (
+      await c.query<{ name: string }>(
+        `SELECT table_schema || '.' || table_name AS name
+         FROM information_schema.columns
+         WHERE column_name = 'org_id' AND table_schema IN ('public', 'staging')
+         ORDER BY 1`,
+      )
+    ).rows.map((r) => r.name),
+  );
+}
+
+/** Runs `sql` as the connector inside a transaction that is always rolled back; returns the SQLSTATE it failed with. */
+async function connectorErrorCode(sql: string): Promise<string | undefined> {
+  return withDb(async (c) => {
+    await c.query("BEGIN");
+    try {
+      await c.query(sql);
+      return undefined; // it worked: the caller's expectation will fail
+    } catch (error) {
+      return (error as { code?: string }).code;
+    } finally {
+      await c.query("ROLLBACK").catch(() => {});
+    }
+  });
+}
+
+describe("the connector role (stockroom_connector)", () => {
+  it("has NO BYPASSRLS, and no superuser, create-role or create-database power", async () => {
+    const { rows } = await withOwnerDb((c) =>
+      c.query<{ rolbypassrls: boolean; rolsuper: boolean; rolcreaterole: boolean; rolcreatedb: boolean; rolcanlogin: boolean }>(
+        "SELECT rolbypassrls, rolsuper, rolcreaterole, rolcreatedb, rolcanlogin FROM pg_roles WHERE rolname = $1",
+        [CONNECTOR_ROLE],
+      ),
+    );
+    expect(rows).toHaveLength(1);
+    // The check the README asks for: BYPASSRLS would skip every policy (prompt 6).
+    expect(rows[0]!.rolbypassrls).toBe(false);
+    expect(rows[0]).toEqual({ rolbypassrls: false, rolsuper: false, rolcreaterole: false, rolcreatedb: false, rolcanlogin: true });
+  });
+
+  it("is the role the Worker really connects as, through its HYPERDRIVE binding", async () => {
+    const who = await withDb(async (c) => (await c.query<{ user: string }>("SELECT current_user AS user")).rows[0]?.user);
+    expect(who).toBe(CONNECTOR_ROLE);
+  });
+
+  it("can read the tables the tools use, and can't write them yet (writes come in 0006)", async () => {
+    const { rows } = await withOwnerDb((c) =>
+      c.query<{ tbl: string; can_select: boolean; can_write: boolean }>(
+        `SELECT t AS tbl,
+                has_table_privilege($1, t, 'SELECT') AS can_select,
+                has_table_privilege($1, t, 'INSERT, UPDATE, DELETE') AS can_write
+         FROM unnest($2::text[]) AS t`,
+        [
+          CONNECTOR_ROLE,
+          ["public.categories", "public.products", "public.customers", "public.orders", "public.order_items", "staging.flat_sales"],
+        ],
+      ),
+    );
+    for (const row of rows) {
+      expect(row.can_select, row.tbl).toBe(true);
+      expect(row.can_write, row.tbl).toBe(false);
+    }
+  });
+
+  it("has no privilege at all on the teaching tables or schema_migrations", async () => {
+    const { rows } = await withOwnerDb((c) =>
+      c.query<{ tbl: string; any_privilege: boolean }>(
+        `SELECT t AS tbl, has_table_privilege($1, t, 'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER') AS any_privilege
+         FROM unnest($2::text[]) AS t`,
+        [CONNECTOR_ROLE, ["staging.sales_1nf", "staging.orders_2nf", "staging.order_lines_2nf", "public.schema_migrations"]],
+      ),
+    );
+    expect(rows).toHaveLength(4);
+    for (const row of rows) expect(row.any_privilege, row.tbl).toBe(false);
+  });
+
+  it("can't change the schema: CREATE, ALTER and DROP are refused (42501)", async () => {
+    expect(await connectorErrorCode("CREATE TABLE public.connector_was_here (id int)")).toBe("42501");
+    expect(await connectorErrorCode("CREATE TABLE staging.connector_was_here (id int)")).toBe("42501");
+    expect(await connectorErrorCode("ALTER TABLE public.orders ADD COLUMN sneaky text")).toBe("42501");
+    expect(await connectorErrorCode("DROP TABLE public.order_items")).toBe("42501");
+  });
+});
+
+describe("TRUNCATE (row-level security doesn't apply to it)", () => {
+  it("neither the connector nor the owner may TRUNCATE any business table", async () => {
+    const tables = await orgTables();
+    expect(tables.length).toBeGreaterThanOrEqual(9);
+    const { rows } = await withOwnerDb((c) =>
+      c.query<{ tbl: string; connector: boolean; owner: boolean }>(
+        `SELECT t AS tbl,
+                has_table_privilege($1, t, 'TRUNCATE') AS connector,
+                has_table_privilege(current_user, t, 'TRUNCATE') AS owner
+         FROM unnest($2::text[]) AS t`,
+        [CONNECTOR_ROLE, tables],
+      ),
+    );
+    for (const row of rows) {
+      expect(row.connector, `connector on ${row.tbl}`).toBe(false);
+      expect(row.owner, `owner on ${row.tbl}`).toBe(false);
+    }
+  });
+
+  it("a real TRUNCATE as the connector is refused", async () => {
+    expect(await connectorErrorCode("TRUNCATE public.orders CASCADE")).toBe("42501");
+  });
+});

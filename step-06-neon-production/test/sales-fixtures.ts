@@ -1,4 +1,5 @@
-import { withDb } from "../src/db";
+// Step 06: fixtures are inserted by the owner; the Worker's connector role can't write these tables.
+import { withOwnerDb as withDb } from "./owner-db";
 
 /**
  * A small sales dataset whose answers are worked out BY HAND, inserted for one

@@ -8,7 +8,8 @@
  */
 import type { Client } from "pg";
 import { describe, expect, it } from "vitest";
-import { withDb } from "../src/db";
+// Step 06: migration checks and the seed are the owner's work, not the Worker's.
+import { withOwnerDb as withDb } from "./owner-db";
 import { DEMO_ORG_ID, seedCompany } from "../scripts/seed.ts";
 
 const DEMO = DEMO_ORG_ID;

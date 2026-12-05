@@ -5,7 +5,8 @@
  * data is inserted for that company only.
  */
 import { beforeAll, describe, expect, it } from "vitest";
-import { withDb } from "../src/db";
+// Step 06: seeding and the cross-check query are the owner's work; the tools under test use the connector.
+import { withOwnerDb as withDb } from "./owner-db";
 import { seedCompany } from "../scripts/seed.ts";
 import { callTool, mcpRequest, type ToolResult } from "./mcp-client";
 import { MCP_URL, connectNewUser, decodeJwt, signWithServerKeys, type Connection } from "./oauth";
