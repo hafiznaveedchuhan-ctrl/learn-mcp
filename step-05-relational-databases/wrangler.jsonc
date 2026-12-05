@@ -1,0 +1,39 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  // Each step deploys as its own Worker, so earlier steps stay live while they are graded.
+  "name": "learn-mcp-step-05",
+  "main": "src/index.ts",
+  // Set to the day this step was created. No nodejs_compat flag: Node.js
+  // compatibility is on by default for dates from 2026-08-04.
+  // Created 2026-12-05 (UTC), but the pinned workerd (1.20261127.1) supports dates
+  // only up to 2026-12-04, so local dev and tests need that date.
+  "compatibility_date": "2026-12-04",
+  "observability": { "enabled": true },
+  // Serve ONLY the one workers.dev URL that BETTER_AUTH_URL names. Preview URLs
+  // (one per uploaded version) have a different host, but tokens are issued by
+  // and minted for <BETTER_AUTH_URL>/mcp, so sign-in there would be broken and
+  // each preview would be one more public copy of the server to worry about.
+  "workers_dev": true,
+  "preview_urls": false,
+  // Some dependencies import "zod" and others "zod/v4". Without this alias the
+  // bundle gets two copies of Zod and the Worker fails at startup with
+  // "ZodLazy is not a constructor". Pointing both at one copy fixes it.
+  "alias": { "zod/v4": "zod" },
+  // Public origin of this Worker: Better Auth's base URL, and the base of the
+  // MCP resource (<BETTER_AUTH_URL>/mcp) that every access token is minted for.
+  // Not a secret. Local dev overrides it in .dev.vars (http://localhost:8787).
+  "vars": { "BETTER_AUTH_URL": "https://learn-mcp-step-05.hafiznaveedchuhan.workers.dev" },
+  // No KV in step 05: the notes from steps 2 to 4 are replaced by sales data in
+  // Neon Postgres. Its connection string is the DATABASE_URL secret (pooled):
+  // .dev.vars locally, `npx wrangler secret put DATABASE_URL` when deployed.
+  // Better Auth's database (users, sessions, OAuth clients, companies, members).
+  // D1 holds auth data only. Step 05 has its OWN database, created with
+  // `npx wrangler d1 create learn-mcp-step-05-auth`.
+  "d1_databases": [
+    {
+      "binding": "AUTH_DB",
+      "database_name": "learn-mcp-step-05-auth",
+      "database_id": "99964b4c-4d80-4912-90b9-c33f7e50ea1c"
+    }
+  ]
+}
