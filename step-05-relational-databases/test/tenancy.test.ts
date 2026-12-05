@@ -157,7 +157,8 @@ describe("tool schemas", () => {
       "tools/list",
       {},
     );
-    const forbidden = ["orgId", "org_id", "userId", "user_id", "organizationId", "companyId"];
+    // Step 05: no SQL either: tools take named questions, never a query.
+    const forbidden = ["orgId", "org_id", "userId", "user_id", "organizationId", "companyId", "sql", "query"];
     const tools = res.result?.tools ?? [];
     expect(tools.length).toBeGreaterThan(0);
     for (const tool of tools) {
