@@ -23,3 +23,33 @@ export async function withOwnerDb<T>(fn: (client: Client) => Promise<T>): Promis
 
 /** The connector's role name, as created in db/migrations/0005_connector_role.sql. */
 export const CONNECTOR_ROLE = "stockroom_connector";
+
+/**
+ * Sets the company for the rest of the current transaction (row-level
+ * security, migration 0007). Call it after BEGIN; call it again to switch.
+ */
+export async function setTenant(client: Client, orgId: string): Promise<void> {
+  await client.query("SELECT set_config('app.tenant_id', $1, true)", [orgId]);
+}
+
+/**
+ * The owner, acting for ONE company: BEGIN, set the company, run `fn`, COMMIT
+ * (ROLLBACK if it throws). Row-level security is FORCED from 0007, so the
+ * owner's reads and writes of business rows see only this company, the same
+ * way the Worker's forTenant() does. Use it for every owner query on a table
+ * with org_id; catalog checks don't need it.
+ */
+export async function withOwnerTenant<T>(orgId: string, fn: (client: Client) => Promise<T>): Promise<T> {
+  return withOwnerDb(async (client) => {
+    await client.query("BEGIN");
+    try {
+      await setTenant(client, orgId);
+      const result = await fn(client);
+      await client.query("COMMIT");
+      return result;
+    } catch (error) {
+      await client.query("ROLLBACK").catch(() => {});
+      throw error;
+    }
+  });
+}

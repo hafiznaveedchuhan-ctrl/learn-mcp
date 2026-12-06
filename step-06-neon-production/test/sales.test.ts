@@ -6,7 +6,7 @@
  */
 import { beforeAll, describe, expect, it } from "vitest";
 // Step 06: seeding and the cross-check query are the owner's work; the tools under test use the connector.
-import { withOwnerDb as withDb } from "./owner-db";
+import { withOwnerDb as withDb, withOwnerTenant } from "./owner-db";
 import { seedCompany } from "../scripts/seed.ts";
 import { callTool, mcpRequest, type ToolResult } from "./mcp-client";
 import { MCP_URL, connectNewUser, decodeJwt, signWithServerKeys, type Connection } from "./oauth";
@@ -186,7 +186,7 @@ describe("compare_designs on a copy of the demo data", () => {
       flat: Array<{ rows: number; list_rows_skipped: number; revenue: number }>;
       normalized: Array<{ order_lines: number; revenue: number }>;
     };
-    const { rows } = await withDb((c) =>
+    const { rows } = await withOwnerTenant(seeded.orgId, (c) =>
       c.query<{ total: number }>(
         "SELECT round(sum(quantity * unit_price), 2)::float8 AS total FROM public.order_items WHERE org_id = $1",
         [seeded.orgId],
@@ -250,8 +250,10 @@ describe("tenant isolation", () => {
     expect(rosaText).toContain("RosaOnly");
     expect(rosaText).toContain("3450");
     expect(rosaText).not.toContain("BenOnly");
-    // 2 sign-ups + 28 tool calls, each opening its own Neon connection: more than the 30 s default.
-  }, 120_000);
+    // 2 sign-ups + 28 tool calls, each opening its own Neon connection: more than the default.
+    // Phase D: each call is also a forTenant transaction (3 more round trips), about 3.5 s
+    // per call from this machine, so 120 s was no longer enough (measured: timed out at 120 s).
+  }, 240_000);
 
   it("a user who is not a member of the token's company gets 403 and no tool result", async () => {
     const outsider = await connectNewUser("Outsider");

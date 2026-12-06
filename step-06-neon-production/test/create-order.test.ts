@@ -11,7 +11,9 @@
 import { describe, expect, it } from "vitest";
 import { callTool, mcpRequest, type ToolResult } from "./mcp-client";
 import { connectNewUser, type Connection } from "./oauth";
-import { withOwnerDb } from "./owner-db";
+// Phase D: owner checks act AS the company (row-level security is forced; without
+// it, "UPDATE products SET price" below would quietly change 0 rows).
+import { withOwnerTenant } from "./owner-db";
 import { insertKnownCompany } from "./sales-fixtures";
 
 interface Created {
@@ -41,7 +43,7 @@ function isRefused(res: { result?: ToolResult; error?: unknown }): boolean {
 
 /** Row counts for one company, read as the owner. */
 async function counts(orgId: string): Promise<{ orders: number; items: number }> {
-  return withOwnerDb(async (c) => {
+  return withOwnerTenant(orgId, async (c) => {
     const { rows } = await c.query<{ orders: number; items: number }>(
       `SELECT (SELECT count(*)::int FROM public.orders WHERE org_id = $1) AS orders,
               (SELECT count(*)::int FROM public.order_items WHERE org_id = $1) AS items`,
@@ -74,7 +76,7 @@ describe("create_order", () => {
     });
 
     // It is really in the database, for this company, with the copied prices.
-    const stored = await withOwnerDb(async (c) =>
+    const stored = await withOwnerTenant(me.orgId, async (c) =>
       (
         await c.query<{ order_number: string; order_date: string; email: string; line_no: number; unit_price: string }>(
           `SELECT o.order_number, to_char(o.order_date, 'YYYY-MM-DD') AS order_date, cu.email, i.line_no, i.unit_price::text AS unit_price
@@ -105,7 +107,10 @@ describe("create_order", () => {
     });
     expect(first.lines[0]!.unit_price).toBe(100);
 
-    await withOwnerDb((c) => c.query("UPDATE public.products SET price = 150 WHERE org_id = $1 AND name = 'Rice'", [me.orgId]));
+    const changed = await withOwnerTenant(me.orgId, (c) =>
+      c.query("UPDATE public.products SET price = 150 WHERE org_id = $1 AND name = 'Rice'", [me.orgId]),
+    );
+    expect(changed.rowCount).toBe(1);
 
     const second = await created(me.token, {
       customer_email: "known.alpha@shop.example",
@@ -115,7 +120,7 @@ describe("create_order", () => {
     expect(second.order_number).toBe("SO-2026-0002");
     expect(second.lines[0]!.unit_price).toBe(150);
 
-    const { rows } = await withOwnerDb((c) =>
+    const { rows } = await withOwnerTenant(me.orgId, (c) =>
       c.query<{ order_number: string; unit_price: string }>(
         `SELECT o.order_number, i.unit_price::text AS unit_price
          FROM public.orders o JOIN public.order_items i ON i.org_id = o.org_id AND i.order_id = o.order_id
@@ -278,5 +283,6 @@ describe("create_order tenant isolation", () => {
     expect(mine.order_number).toBe("SO-2026-0001");
     expect(await counts(ben.orgId)).toEqual({ orders: benBefore.orders + 1, items: benBefore.items + 1 });
     expect(await counts(rosa.orgId)).toEqual(rosaBefore);
-  }, 90_000);
+    // Phase D measured 69 s for this test (two sign-ups, five calls, ten owner checks).
+  }, 180_000);
 });

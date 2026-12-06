@@ -16,7 +16,9 @@ import { Client } from "pg";
  * real connections to Neon open in its pool (Cloudflare's node-postgres
  * example does the same).
  *
- * Tools never import pg: they call functions that use withDb().
+ * Tools never import pg or this file. From step 06 Phase D the only caller is
+ * forTenant() in src/tenant.ts, which wraps each call in a transaction with the
+ * company set for row-level security (test/query-check.test.ts enforces this).
  */
 
 /** Opens one Postgres connection through Hyperdrive, runs `fn` with it, and always closes it. */

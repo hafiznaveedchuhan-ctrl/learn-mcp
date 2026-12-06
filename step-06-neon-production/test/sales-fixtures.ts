@@ -1,5 +1,6 @@
 // Step 06: fixtures are inserted by the owner; the Worker's connector role can't write these tables.
-import { withOwnerDb as withDb } from "./owner-db";
+// Phase D: row-level security is forced, so the owner sets the company first (setTenant).
+import { withOwnerDb as withDb, setTenant } from "./owner-db";
 
 /**
  * A small sales dataset whose answers are worked out BY HAND, inserted for one
@@ -39,6 +40,7 @@ export async function insertKnownCompany(orgId: string, label = "", scale = 1): 
   await withDb(async (c) => {
     await c.query("BEGIN");
     try {
+      await setTenant(c, orgId);
       const categoryIds = new Map<string, string>();
       for (const name of ["Grocery", "Beverages"]) {
         const { rows } = await c.query<{ id: string }>(

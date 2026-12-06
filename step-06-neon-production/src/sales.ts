@@ -1,5 +1,5 @@
-import { withDb } from "./db";
 import { QUERIES } from "./queries";
+import type { TenantDb } from "./tenant";
 import { asUserData } from "./user-data";
 
 /**
@@ -7,10 +7,11 @@ import { asUserData } from "./user-data";
  * src/queries.ts; this file only picks a statement, binds its parameters and
  * shapes the rows for the model.
  *
- * Tenant rule: every function that reads business rows takes `orgId` as its
- * FIRST argument and passes it as $1. The caller (src/server.ts) passes
- * requireIdentity(ctx).orgId: the company from the verified token, never from
- * tool input.
+ * Tenant rule: every function takes a TenantDb as its FIRST argument and
+ * passes db.orgId as $1. The caller (src/server.ts) gets that TenantDb from
+ * forTenant(ctx, ...) (src/tenant.ts): one transaction with the company from
+ * the verified token set for row-level security. This file never opens a
+ * connection itself.
  */
 
 /** One result row: plain JSON values only, small enough for a model's context. */
@@ -33,8 +34,8 @@ function clean(rows: Record<string, unknown>[]): Row[] {
   });
 }
 
-async function query(sql: string, params: unknown[]): Promise<Row[]> {
-  return withDb(async (client) => clean((await client.query(sql, params)).rows));
+async function query(db: TenantDb, sql: string, params: unknown[]): Promise<Row[]> {
+  return clean(await db.query(sql, params));
 }
 
 /** An optional date range, YYYY-MM-DD, both ends inclusive. */
@@ -74,35 +75,33 @@ export const INACTIVE_DAYS = 30;
  * question needs which before calling this.
  */
 export async function answerBusinessQuestion(
-  orgId: string,
+  db: TenantDb,
   question: BusinessQuestion,
   options: { limit: number; month?: string },
 ): Promise<Row[]> {
   const { limit, month } = options;
+  const orgId = db.orgId;
   switch (question) {
     case "monthly_revenue":
-      return query(QUERIES.revenueByMonth, [orgId, null, null]);
+      return query(db, QUERIES.revenueByMonth, [orgId, null, null]);
     case "top_products":
-      return query(QUERIES.revenueByProduct, [orgId, null, null, limit]);
+      return query(db, QUERIES.revenueByProduct, [orgId, null, null, limit]);
     case "best_customers":
-      return query(QUERIES.revenueByCustomer, [orgId, null, null, limit]);
+      return query(db, QUERIES.revenueByCustomer, [orgId, null, null, limit]);
     case "revenue_by_category":
-      return query(QUERIES.revenueByCategory, [orgId]);
+      return query(db, QUERIES.revenueByCategory, [orgId]);
     case "customers_by_city":
-      return query(QUERIES.customersByCity, [orgId]);
+      return query(db, QUERIES.customersByCity, [orgId]);
     case "average_order_value":
-      return query(QUERIES.averageOrderValue, [orgId]);
+      return query(db, QUERIES.averageOrderValue, [orgId]);
     case "month_summary":
-      return query(QUERIES.monthSummary, [orgId, month]);
+      return query(db, QUERIES.monthSummary, [orgId, month]);
     case "top_products_in_month":
-      return query(QUERIES.topProductsInMonth, [orgId, month, limit]);
+      return query(db, QUERIES.topProductsInMonth, [orgId, month, limit]);
     case "customers_without_recent_orders":
-      return query(QUERIES.customersWithoutRecentOrders, [orgId, INACTIVE_DAYS]);
+      return query(db, QUERIES.customersWithoutRecentOrders, [orgId, INACTIVE_DAYS]);
     case "price_history": {
-      const rows = await withDb(
-        async (client) =>
-          (await client.query<{ product: string; current_price: number; sold_at: string[] }>(QUERIES.priceHistory, [orgId])).rows,
-      );
+      const rows = await db.query<{ product: string; current_price: number; sold_at: string[] }>(QUERIES.priceHistory, [orgId]);
       return clean(rows.map((r) => ({ product: r.product, current_price: r.current_price, sold_at: r.sold_at.join(", ") })));
     }
   }
@@ -121,17 +120,16 @@ export interface SalesSummary {
 }
 
 /** Totals by month, product or customer for ONE company, in an optional date range. */
-export async function salesSummary(orgId: string, by: SummaryBy, range: DateRange, limit: number): Promise<SalesSummary> {
+export async function salesSummary(db: TenantDb, by: SummaryBy, range: DateRange, limit: number): Promise<SalesSummary> {
+  const orgId = db.orgId;
   const from = range.from ?? null;
   const to = range.to ?? null;
-  return withDb(async (client) => {
-    const grouped =
-      by === "month"
-        ? await client.query(QUERIES.revenueByMonth, [orgId, from, to])
-        : await client.query(by === "product" ? QUERIES.revenueByProduct : QUERIES.revenueByCustomer, [orgId, from, to, limit]);
-    const totals = await client.query<{ orders: number; revenue: number }>(QUERIES.salesTotals, [orgId, from, to]);
-    return { rows: clean(grouped.rows), totals: totals.rows[0] ?? { orders: 0, revenue: 0 } };
-  });
+  const grouped =
+    by === "month"
+      ? await db.query(QUERIES.revenueByMonth, [orgId, from, to])
+      : await db.query(by === "product" ? QUERIES.revenueByProduct : QUERIES.revenueByCustomer, [orgId, from, to, limit]);
+  const totals = await db.query<{ orders: number; revenue: number }>(QUERIES.salesTotals, [orgId, from, to]);
+  return { rows: clean(grouped), totals: totals[0] ?? { orders: 0, revenue: 0 } };
 }
 
 // ---------------------------------------------------------------------------
@@ -211,24 +209,19 @@ function decodeCursor(cursor: string, filters: OrderFilters): CursorPosition {
 }
 
 /** One page of ONE company's orders, newest first. */
-export async function listOrders(orgId: string, filters: OrderFilters, limit: number, cursor?: string): Promise<OrderPage> {
+export async function listOrders(db: TenantDb, filters: OrderFilters, limit: number, cursor?: string): Promise<OrderPage> {
   const after = cursor === undefined ? undefined : decodeCursor(cursor, filters);
   // Fetch one extra row: if it comes back, there is another page.
-  const rows = await withDb(
-    async (client) =>
-      (
-        await client.query<{ order_id: string; order_date: string } & Record<string, unknown>>(QUERIES.listOrders, [
-          orgId,
-          filters.from ?? null,
-          filters.to ?? null,
-          containsPattern(filters.customer),
-          containsPattern(filters.product),
-          after?.d ?? null,
-          after?.id ?? null,
-          limit + 1,
-        ])
-      ).rows,
-  );
+  const rows = await db.query<{ order_id: string; order_date: string } & Record<string, unknown>>(QUERIES.listOrders, [
+    db.orgId,
+    filters.from ?? null,
+    filters.to ?? null,
+    containsPattern(filters.customer),
+    containsPattern(filters.product),
+    after?.d ?? null,
+    after?.id ?? null,
+    limit + 1,
+  ]);
   const shown = rows.slice(0, limit);
   const last = shown.at(-1);
   const nextCursor =
@@ -251,18 +244,15 @@ export interface ComparisonResult {
 }
 
 /** Runs the same question on staging.flat_sales and on the normalized tables, for ONE company. */
-export async function compareDesigns(orgId: string, comparison: Comparison): Promise<ComparisonResult> {
+export async function compareDesigns(db: TenantDb, comparison: Comparison): Promise<ComparisonResult> {
+  const orgId = db.orgId;
   switch (comparison) {
     case "customer_cities": {
-      const [flatRaw, normalizedRaw] = await withDb(async (client) => [
-        (
-          await client.query<{ email: string; customer: string; cities: string; city_count: number; rows: number }>(
-            QUERIES.flatCustomerCities,
-            [orgId],
-          )
-        ).rows,
-        (await client.query<{ customer: string; email: string; city: string }>(QUERIES.customerCities, [orgId])).rows,
-      ] as const);
+      const flatRaw = await db.query<{ email: string; customer: string; cities: string; city_count: number; rows: number }>(
+        QUERIES.flatCustomerCities,
+        [orgId],
+      );
+      const normalizedRaw = await db.query<{ customer: string; email: string; city: string }>(QUERIES.customerCities, [orgId]);
       const findings: string[] = [];
       for (const f of flatRaw) {
         if (f.city_count < 2) continue;
@@ -280,10 +270,8 @@ export async function compareDesigns(orgId: string, comparison: Comparison): Pro
     }
 
     case "total_revenue": {
-      const [flat, normalized] = await withDb(async (client) => [
-        (await client.query<{ rows: number; list_rows_skipped: number; revenue: number }>(QUERIES.flatRevenue, [orgId])).rows[0],
-        (await client.query<{ order_lines: number; revenue: number }>(QUERIES.normalizedRevenue, [orgId])).rows[0],
-      ] as const);
+      const flat = (await db.query<{ rows: number; list_rows_skipped: number; revenue: number }>(QUERIES.flatRevenue, [orgId]))[0];
+      const normalized = (await db.query<{ order_lines: number; revenue: number }>(QUERIES.normalizedRevenue, [orgId]))[0];
       const findings: string[] = [];
       if (flat && normalized) {
         const gap = Math.round((normalized.revenue - flat.revenue) * 100) / 100;
@@ -297,14 +285,13 @@ export async function compareDesigns(orgId: string, comparison: Comparison): Pro
     }
 
     case "product_prices": {
-      const [flatRaw, normalizedRaw] = await withDb(async (client) => [
-        (
-          await client.query<{ product: string; prices_typed: string; price_count: number; rows: number }>(QUERIES.flatProductPrices, [
-            orgId,
-          ])
-        ).rows,
-        (await client.query<{ product: string; current_price: number; sold_at: string[] }>(QUERIES.productPrices, [orgId])).rows,
-      ] as const);
+      const flatRaw = await db.query<{ product: string; prices_typed: string; price_count: number; rows: number }>(
+        QUERIES.flatProductPrices,
+        [orgId],
+      );
+      const normalizedRaw = await db.query<{ product: string; current_price: number; sold_at: string[] }>(QUERIES.productPrices, [
+        orgId,
+      ]);
       const findings: string[] = [];
       for (const f of flatRaw) {
         if (f.price_count < 2) continue;
@@ -354,33 +341,28 @@ const CONSTRAINT_TYPES = { p: "primary_key", f: "foreign_key", u: "unique", c: "
  * Structure only: no rows, no counts, no business data. The structure is the
  * same for every company, so there is no org_id to filter on and nothing one
  * company could learn about another. (Catalog queries, so they live here and
- * not in the business-query registry.)
+ * not in the business-query registry.) It still runs through forTenant like
+ * every tool, so no code path opens a connection outside it.
  */
-export async function describeSchema(): Promise<TableDescription[]> {
+export async function describeSchema(db: TenantDb): Promise<TableDescription[]> {
   const names = SCHEMA_TABLES.map(([name]) => name);
-  const { columns, constraints } = await withDb(async (client) => ({
-    columns: (
-      await client.query<{ table: string; name: string; type: string; nullable: string }>(
-        `SELECT table_schema || '.' || table_name AS table, column_name AS name, data_type AS type, is_nullable AS nullable
-         FROM information_schema.columns
-         WHERE table_schema || '.' || table_name = ANY ($1)
-         ORDER BY table_schema, table_name, ordinal_position`,
-        [names],
-      )
-    ).rows,
-    constraints: (
-      await client.query<{ table: string; contype: keyof typeof CONSTRAINT_TYPES; definition: string }>(
-        `SELECT n.nspname || '.' || c.relname AS table, con.contype, pg_get_constraintdef(con.oid) AS definition
-         FROM pg_constraint con
-         JOIN pg_class c     ON c.oid = con.conrelid
-         JOIN pg_namespace n ON n.oid = c.relnamespace
-         WHERE n.nspname || '.' || c.relname = ANY ($1)
-           AND con.contype IN ('p', 'f', 'u', 'c')
-         ORDER BY 1, array_position(ARRAY['p', 'f', 'u', 'c']::"char"[], con.contype), con.conname`,
-        [names],
-      )
-    ).rows,
-  }));
+  const columns = await db.query<{ table: string; name: string; type: string; nullable: string }>(
+    `SELECT table_schema || '.' || table_name AS table, column_name AS name, data_type AS type, is_nullable AS nullable
+     FROM information_schema.columns
+     WHERE table_schema || '.' || table_name = ANY ($1)
+     ORDER BY table_schema, table_name, ordinal_position`,
+    [names],
+  );
+  const constraints = await db.query<{ table: string; contype: keyof typeof CONSTRAINT_TYPES; definition: string }>(
+    `SELECT n.nspname || '.' || c.relname AS table, con.contype, pg_get_constraintdef(con.oid) AS definition
+     FROM pg_constraint con
+     JOIN pg_class c     ON c.oid = con.conrelid
+     JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname || '.' || c.relname = ANY ($1)
+       AND con.contype IN ('p', 'f', 'u', 'c')
+     ORDER BY 1, array_position(ARRAY['p', 'f', 'u', 'c']::"char"[], con.contype), con.conname`,
+    [names],
+  );
 
   return SCHEMA_TABLES.map(([table, purpose]) => ({
     table,

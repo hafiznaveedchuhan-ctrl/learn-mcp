@@ -8,6 +8,8 @@
  * ever stays in the database. A statement that fails (like the insert anomaly)
  * is printed as an error, which is the point of that demo.
  *
+ * It reads as demo-company (app.tenant_id, row-level security).
+ *
  * DATABASE_URL comes from .env.dev (via node --env-file); it is never printed.
  */
 import pg from "pg";
@@ -35,6 +37,10 @@ try {
   const sql = await readFile(file, "utf8");
   await client.query("BEGIN");
   try {
+    // Step 06 Phase D: row-level security is forced (migration 0007), so the
+    // owner too sees only the company set here. The demo files are about the
+    // demo company's data. Transaction-local, like everything else in the run.
+    await client.query("SELECT set_config('app.tenant_id', 'demo-company', true)");
     // No parameters, so pg runs the file as one simple query and returns one
     // result per statement.
     const raw = (await client.query(sql)) as unknown;

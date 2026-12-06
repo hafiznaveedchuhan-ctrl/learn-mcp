@@ -16,6 +16,7 @@ import {
   listOrders,
   salesSummary,
 } from "./sales";
+import { forTenant } from "./tenant";
 import { asUserData } from "./user-data";
 
 /**
@@ -26,9 +27,13 @@ import { asUserData } from "./user-data";
  * callback reads the caller with requireIdentity(ctx), and the company comes
  * ONLY from that verified identity, never from tool input.
  *
- * Step 05 replaced the KV notes with sales data in Neon Postgres. The three
- * sales tools are read-only and run only fixed SQL from src/sales.ts: the
- * model picks a named question, never writes SQL.
+ * Step 05 replaced the KV notes with sales data in Neon Postgres. The sales
+ * tools run only fixed SQL from src/queries.ts: the model picks a named
+ * question, never writes SQL.
+ *
+ * Step 06 Phase D: every tool that touches Neon does it through
+ * forTenant(ctx, ...) (src/tenant.ts): one transaction with the company from
+ * the verified token set for row-level security.
  */
 export function createServer(): McpServer {
   const server = new McpServer({ name: "learn-mcp-step-06", version: "1.0.0" });
@@ -61,9 +66,17 @@ function toolError(text: string) {
   return { isError: true, content: [{ type: "text" as const, text }] };
 }
 
-/** Logs the real cause for Workers logs; the model gets a message it can act on. */
-function databaseError(tool: string, error: unknown) {
-  console.error(`${tool} failed:`, error instanceof Error ? error.message : String(error));
+/**
+ * A database failure. The log gets the tool name and the SQLSTATE code only
+ * (for example 42501 or 22P02): never the error's message, detail or hint,
+ * because Postgres puts row values there ("Key (email)=(...) already exists",
+ * 'invalid input syntax: "<the value>"'), and logs are kept, exported and read
+ * by people outside the company (book lesson 19.10). The model gets a fixed
+ * message it can act on. Exported for test/leaks.test.ts.
+ */
+export function databaseError(tool: string, error: unknown) {
+  const code = typeof (error as { code?: unknown })?.code === "string" ? (error as { code: string }).code : "unknown";
+  console.error(`${tool} failed: SQLSTATE ${code}`);
   return toolError(`${tool} could not read the sales database right now. Try again in a moment.`);
 }
 
@@ -106,7 +119,7 @@ function registerDescribeSchema(server: McpServer): void {
       requireIdentity(ctx); // signed in; the structure itself is the same for every company
       let tables;
       try {
-        tables = await describeSchema();
+        tables = await forTenant(ctx, (db) => describeSchema(db));
       } catch (error) {
         return databaseError("describe_schema", error);
       }
@@ -158,8 +171,8 @@ function registerAnswerBusinessQuestion(server: McpServer): void {
       annotations: READ_ONLY,
     },
     async ({ question, limit, month }, ctx) => {
-      // The company comes ONLY from the verified token.
-      const { orgId } = requireIdentity(ctx);
+      // The company comes ONLY from the verified token (forTenant reads it).
+      requireIdentity(ctx);
       if (NEEDS_MONTH.has(question) && month === undefined) {
         return toolError(`${question} needs a month, for example month "2026-10". Call it again with month.`);
       }
@@ -172,7 +185,7 @@ function registerAnswerBusinessQuestion(server: McpServer): void {
 
       let rows;
       try {
-        rows = await answerBusinessQuestion(orgId, question, { limit: limit ?? 5, month });
+        rows = await forTenant(ctx, (db) => answerBusinessQuestion(db, question, { limit: limit ?? 5, month }));
       } catch (error) {
         return databaseError("answer_business_question", error);
       }
@@ -213,10 +226,10 @@ function registerCompareDesigns(server: McpServer): void {
     },
     async ({ comparison }, ctx) => {
       // Both designs are filtered by the company from the verified token (plan section 6b).
-      const { orgId } = requireIdentity(ctx);
+      requireIdentity(ctx);
       let result;
       try {
-        result = await compareDesigns(orgId, comparison);
+        result = await forTenant(ctx, (db) => compareDesigns(db, comparison));
       } catch (error) {
         return databaseError("compare_designs", error);
       }
@@ -278,14 +291,14 @@ function registerListOrders(server: McpServer): void {
       annotations: READ_ONLY,
     },
     async ({ from, to, customer, product, limit, cursor }, ctx) => {
-      // The company comes ONLY from the verified token.
-      const { orgId } = requireIdentity(ctx);
+      // The company comes ONLY from the verified token (forTenant reads it).
+      requireIdentity(ctx);
       const rangeError = badRange(from, to);
       if (rangeError) return toolError(rangeError);
 
       let result;
       try {
-        result = await listOrders(orgId, { from, to, customer, product }, limit ?? 10, cursor);
+        result = await forTenant(ctx, (db) => listOrders(db, { from, to, customer, product }, limit ?? 10, cursor));
       } catch (error) {
         if (error instanceof CursorError) return toolError(error.message);
         return databaseError("list_orders", error);
@@ -339,7 +352,7 @@ function registerGetSalesSummary(server: McpServer): void {
       annotations: READ_ONLY,
     },
     async ({ by, from, to, limit }, ctx) => {
-      const { orgId } = requireIdentity(ctx);
+      requireIdentity(ctx); // the company comes ONLY from the verified token (forTenant reads it)
       const rangeError = badRange(from, to);
       if (rangeError) return toolError(rangeError);
       if (by === "month" && limit !== undefined) {
@@ -348,7 +361,7 @@ function registerGetSalesSummary(server: McpServer): void {
 
       let summary;
       try {
-        summary = await salesSummary(orgId, by, { from, to }, limit ?? 5);
+        summary = await forTenant(ctx, (db) => salesSummary(db, by, { from, to }, limit ?? 5));
       } catch (error) {
         return databaseError("get_sales_summary", error);
       }
@@ -418,8 +431,8 @@ function registerCreateOrder(server: McpServer): void {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
     async ({ customer_email, order_date, lines }, ctx) => {
-      // The company comes ONLY from the verified token.
-      const { orgId } = requireIdentity(ctx);
+      // The company comes ONLY from the verified token (forTenant reads it).
+      requireIdentity(ctx);
       const today = todayUtc();
       const orderDate = order_date ?? today;
       if (orderDate > today) {
@@ -438,7 +451,8 @@ function registerCreateOrder(server: McpServer): void {
 
       let order;
       try {
-        order = await createOrder(orgId, { customerEmail: customer_email, orderDate, lines });
+        // One transaction: forTenant commits the order, or rolls it all back on any error.
+        order = await forTenant(ctx, (db) => createOrder(db, { customerEmail: customer_email, orderDate, lines }));
       } catch (error) {
         if (error instanceof OrderInputError) return toolError(error.message);
         return databaseError("create_order", error);

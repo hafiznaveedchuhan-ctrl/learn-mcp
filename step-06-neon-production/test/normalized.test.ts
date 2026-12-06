@@ -9,10 +9,15 @@
 import type { Client } from "pg";
 import { describe, expect, it } from "vitest";
 // Step 06: migration checks and the seed are the owner's work, not the Worker's.
-import { withOwnerDb as withDb } from "./owner-db";
+// Phase D: row-level security is forced, so the owner sets the company before
+// touching business rows (asDemo, countsFor, setTenant). seedCompany sets it itself.
+import { setTenant, withOwnerDb as withDb, withOwnerTenant } from "./owner-db";
 import { DEMO_ORG_ID, seedCompany } from "../scripts/seed.ts";
 
 const DEMO = DEMO_ORG_ID;
+
+/** The owner, as demo-company. */
+const asDemo = <T>(fn: (c: Client) => Promise<T>): Promise<T> => withOwnerTenant(DEMO, fn);
 const TABLES = ["categories", "products", "customers", "orders", "order_items"] as const;
 
 /** A fresh company id shaped like a Better Auth id. */
@@ -32,7 +37,7 @@ async function inRolledBackTransaction(fn: (c: Client) => Promise<void>): Promis
 
 /** Row counts of the five tables for one company. */
 async function countsFor(orgId: string): Promise<Record<(typeof TABLES)[number], number>> {
-  return withDb(async (c) => {
+  return withOwnerTenant(orgId, async (c) => {
     const result = {} as Record<(typeof TABLES)[number], number>;
     for (const table of TABLES) {
       const { rows } = await c.query<{ n: string }>(`SELECT count(*) AS n FROM public.${table} WHERE org_id = $1`, [orgId]);
@@ -44,7 +49,7 @@ async function countsFor(orgId: string): Promise<Record<(typeof TABLES)[number],
 
 describe("1NF, 2NF and 3NF: the data moved completely", () => {
   it("1NF: 196 flat rows become 200 order lines, each cell one value", async () => {
-    const { rows } = await withDb((c) =>
+    const { rows } = await asDemo((c) =>
       c.query<{ lines: string; list_cells: string }>(
         `SELECT count(*) AS lines,
                 count(*) FILTER (WHERE product_name LIKE '%,%' OR category LIKE '%,%') AS list_cells
@@ -56,7 +61,7 @@ describe("1NF, 2NF and 3NF: the data moved completely", () => {
   });
 
   it("3NF row counts match the flat table: 4 categories, 11 products, 9 customers, 100 orders, 200 items", async () => {
-    const flat = await withDb((c) =>
+    const flat = await asDemo((c) =>
       c.query<{ orders: string; customers: string }>(
         `SELECT count(DISTINCT order_number) AS orders, count(DISTINCT customer_email) AS customers
          FROM staging.flat_sales WHERE org_id = $1`,
@@ -68,7 +73,7 @@ describe("1NF, 2NF and 3NF: the data moved completely", () => {
   });
 
   it("no money was lost: total sales in order_items equal the 1NF lines", async () => {
-    const { rows } = await withDb((c) =>
+    const { rows } = await asDemo((c) =>
       c.query<{ normalized: string; first_nf: string }>(
         `SELECT (SELECT sum(quantity * unit_price) FROM public.order_items WHERE org_id = $1) AS normalized,
                 (SELECT sum(quantity * unit_price) FROM staging.sales_1nf  WHERE org_id = $1) AS first_nf`,
@@ -79,14 +84,14 @@ describe("1NF, 2NF and 3NF: the data moved completely", () => {
   });
 
   it("3NF removes the contradiction: Ayesha General Store is ONE customer, in Islamabad", async () => {
-    const { rows } = await withDb((c) =>
+    const { rows } = await asDemo((c) =>
       c.query("SELECT name, city FROM public.customers WHERE org_id = $1 AND email = 'ayesha@ayeshastore.example'", [DEMO]),
     );
     expect(rows).toEqual([{ name: "Ayesha General Store", city: "Islamabad" }]);
   });
 
   it("copy on purpose: cooking oil sold at 2300 before July and 2450 after; the catalog says 2450", async () => {
-    const { rows } = await withDb((c) =>
+    const { rows } = await asDemo((c) =>
       c.query<{ period: string; prices: string }>(
         `SELECT CASE WHEN o.order_date < DATE '2026-07-01' THEN 'before' ELSE 'after' END AS period,
                 string_agg(DISTINCT i.unit_price::text, ',') AS prices
@@ -102,7 +107,7 @@ describe("1NF, 2NF and 3NF: the data moved completely", () => {
       { period: "after", prices: "2450.00" },
       { period: "before", prices: "2300.00" },
     ]);
-    const catalog = await withDb((c) =>
+    const catalog = await asDemo((c) =>
       c.query("SELECT price FROM public.products WHERE org_id = $1 AND name = 'Cooking Oil 5L'", [DEMO]),
     );
     expect(catalog.rows).toEqual([{ price: "2450.00" }]);
@@ -141,11 +146,15 @@ describe("the company is in every key (book lesson 19.7)", () => {
     const a = newOrgId("companya");
     const b = newOrgId("companyb");
     await inRolledBackTransaction(async (c) => {
+      await setTenant(c, b);
       const { rows } = await c.query<{ customer_id: string }>(
         "INSERT INTO public.customers (org_id, name, email, city) VALUES ($1, 'B Shop', 'b@shop.example', 'Lahore') RETURNING customer_id",
         [b],
       );
       const bCustomer = rows[0]!.customer_id;
+      // Act as A now. The foreign key check is not filtered by row-level
+      // security, so it is the composite key (org_id, customer_id) that refuses.
+      await setTenant(c, a);
       await expect(
         c.query(
           "INSERT INTO public.orders (org_id, order_number, order_date, customer_id) VALUES ($1, 'SO-X-1', DATE '2026-11-01', $2)",
@@ -160,6 +169,7 @@ describe("constraints refuse bad rows", () => {
   it("CHECK: quantity 0, a negative unit price and a negative product price are refused", async () => {
     const org = newOrgId("checkco");
     await inRolledBackTransaction(async (c) => {
+      await setTenant(c, org);
       const cat = await c.query<{ category_id: string }>(
         "INSERT INTO public.categories (org_id, name) VALUES ($1, 'Grocery') RETURNING category_id",
         [org],
@@ -200,8 +210,10 @@ describe("constraints refuse bad rows", () => {
     const one = newOrgId("uniqueone");
     const two = newOrgId("uniquetwo");
     await inRolledBackTransaction(async (c) => {
-      const add = (org: string) =>
-        c.query("INSERT INTO public.customers (org_id, name, email, city) VALUES ($1, 'Shop', 'same@shop.example', 'Quetta')", [org]);
+      const add = async (org: string) => {
+        await setTenant(c, org); // act as that company (row-level security)
+        return c.query("INSERT INTO public.customers (org_id, name, email, city) VALUES ($1, 'Shop', 'same@shop.example', 'Quetta')", [org]);
+      };
       await add(one);
       await add(two); // another company: allowed
       await expect(add(one)).rejects.toThrow(/duplicate key value violates unique constraint/);

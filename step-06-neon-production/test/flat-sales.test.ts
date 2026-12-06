@@ -6,9 +6,14 @@
  */
 import { describe, expect, it } from "vitest";
 // Step 06: these checks read the teaching tables (owner-only), so they use the owner.
-import { withOwnerDb as withDb } from "./owner-db";
+// Phase D: row-level security is forced, so the owner acts as the demo company.
+import type { Client } from "pg";
+import { setTenant, withOwnerDb, withOwnerTenant } from "./owner-db";
 
 const DEMO = "demo-company";
+
+/** The owner, as demo-company (every query here is about the demo data). */
+const withDb = <T>(fn: (c: Client) => Promise<T>): Promise<T> => withOwnerTenant(DEMO, fn);
 const AYESHA = "ayesha@ayeshastore.example";
 
 describe("migration 0001: staging.flat_sales", () => {
@@ -18,7 +23,9 @@ describe("migration 0001: staging.flat_sales", () => {
   });
 
   it("every row has a company, and the sample data belongs to the fixed demo company", async () => {
-    // (The seed tests copy these rows into test companies too, so other org_ids may exist.)
+    // (The seed tests copy these rows into test companies too, so other org_ids may exist.
+    // Since 0007 the owner sees only demo-company's rows here; no row anywhere may have an
+    // empty org_id, which data-matrix.test.ts relies on for "no company set sees nothing".)
     const { rows } = await withDb((c) =>
       c.query<{ demo: string; without_company: string }>(
         `SELECT count(*) FILTER (WHERE org_id = $1)                AS demo,
@@ -76,9 +83,10 @@ describe("migration 0001: staging.flat_sales", () => {
   });
 
   it("insert anomaly: a product with no order can't be stored (NOT NULL on order_number)", async () => {
-    await withDb(async (c) => {
+    await withOwnerDb(async (c) => {
       await c.query("BEGIN");
       try {
+        await setTenant(c, DEMO);
         await expect(
           c.query(
             "INSERT INTO staging.flat_sales (org_id, product_name, category, unit_price) VALUES ($1, 'Green Tea 250g', 'Beverages', '780.00')",

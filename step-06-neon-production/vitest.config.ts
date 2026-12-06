@@ -76,9 +76,19 @@ export default defineConfig({
     },
     // Since step 04 the Worker bundles Better Auth, so the first request in a
     // test file waits for a bigger module to load, and the tests sign users in
-    // through the real OAuth flow. The 5 s default was too tight; 30 s still
-    // catches a real hang. Step 05 adds round trips to Neon as well.
-    testTimeout: 30_000,
-    hookTimeout: 30_000,
+    // through the real OAuth flow. The 5 s default was too tight. Step 05 adds
+    // round trips to Neon as well.
+    //
+    // Step 06 Phase D: in tests, the Hyperdrive binding connects straight from
+    // this machine to Neon, and opening one connection takes about 2.5 s here.
+    // forTenant() adds BEGIN, set_config and COMMIT (3 more round trips) to
+    // every tool call, and the data matrix adds many calls. With every test file
+    // running at once, the network and the small test compute got overloaded:
+    // timeouts, and one dropped connection. So: at most 3 files at a time, and
+    // 60 s per test (still catches a real hang). Deployed, Hyperdrive sits next
+    // to Neon and these round trips cost milliseconds.
+    maxWorkers: 3,
+    testTimeout: 60_000,
+    hookTimeout: 60_000,
   },
 });

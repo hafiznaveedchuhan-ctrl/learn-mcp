@@ -1,3 +1,9 @@
+// Vite's import.meta.glob (Vite rewrites it before the test runs in workerd).
+// test/query-check.test.ts uses it to read src/*.ts as text for the source scan.
+interface ImportMeta {
+  glob<T = unknown>(pattern: string, options: { query: "?raw"; import: "default"; eager: true }): Record<string, T>;
+}
+
 // Bindings that exist only in tests (set in vitest.config.ts).
 declare namespace Cloudflare {
   interface Env {

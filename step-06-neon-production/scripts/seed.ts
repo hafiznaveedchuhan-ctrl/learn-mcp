@@ -12,6 +12,14 @@ import type { Queryable } from "./migrations.ts";
  * product names, customer email, order number, line number) and inserted with
  * ON CONFLICT DO NOTHING, so a second run adds nothing. Everything happens in
  * one transaction: it all copies, or nothing does.
+ *
+ * Step 06 Phase D: row-level security is FORCED (migration 0007), so even the
+ * owner who runs this script sees only the company set in app.tenant_id. One
+ * statement can no longer read demo-company and write yours at once. So, in
+ * one transaction:
+ *   1. set the company to demo-company and read its rows into memory;
+ *   2. set the company to YOURS and insert them, matching by natural key.
+ * (If the owner role happens to have BYPASSRLS, this still works the same.)
  */
 
 export const DEMO_ORG_ID = "demo-company";
@@ -35,79 +43,130 @@ export function assertSeedTarget(orgId: string): void {
   }
 }
 
+/** Sets the company for the rest of this transaction (row-level security). */
+async function setTenant(client: Queryable, orgId: string): Promise<void> {
+  await client.query("SELECT set_config('app.tenant_id', $1, true)", [orgId]);
+}
+
 /** Copies demo-company's rows into `orgId`. Returns how many rows were INSERTED this run, per table. */
 export async function seedCompany(client: Queryable, orgId: string): Promise<SeedCounts> {
   assertSeedTarget(orgId);
-  // $1 = where to copy FROM (the demo company), $2 = where to copy TO (yours).
-  const params = [DEMO_ORG_ID, orgId];
 
   await client.query("BEGIN");
   try {
+    // 1. Read the demo company's rows (only demo-company is visible now).
+    await setTenant(client, DEMO_ORG_ID);
+    const demo = DEMO_ORG_ID;
+    const categories = (await client.query<{ name: string }>("SELECT name FROM public.categories WHERE org_id = $1", [demo])).rows;
+    const products = (
+      await client.query<{ name: string; category: string; price: string }>(
+        `SELECT p.name, c.name AS category, p.price::text AS price
+         FROM public.products p
+         JOIN public.categories c ON c.org_id = p.org_id AND c.category_id = p.category_id
+         WHERE p.org_id = $1`,
+        [demo],
+      )
+    ).rows;
+    const customers = (
+      await client.query<{ name: string; email: string; city: string }>(
+        "SELECT name, email, city FROM public.customers WHERE org_id = $1",
+        [demo],
+      )
+    ).rows;
+    const orders = (
+      await client.query<{ order_number: string; order_date: string; email: string }>(
+        `SELECT o.order_number, to_char(o.order_date, 'YYYY-MM-DD') AS order_date, c.email
+         FROM public.orders o
+         JOIN public.customers c ON c.org_id = o.org_id AND c.customer_id = o.customer_id
+         WHERE o.org_id = $1
+         ORDER BY o.order_date, o.order_number`,
+        [demo],
+      )
+    ).rows;
+    const items = (
+      await client.query<{ order_number: string; line_no: number; product: string; quantity: number; unit_price: string }>(
+        `SELECT o.order_number, i.line_no, p.name AS product, i.quantity, i.unit_price::text AS unit_price
+         FROM public.order_items i
+         JOIN public.orders o   ON o.org_id = i.org_id AND o.order_id = i.order_id
+         JOIN public.products p ON p.org_id = i.org_id AND p.product_id = i.product_id
+         WHERE i.org_id = $1`,
+        [demo],
+      )
+    ).rows;
+    // The flat spreadsheet keeps its text columns exactly as typed.
+    const flat = (
+      await client.query<Record<(typeof FLAT_COLUMNS)[number], string | null>>(
+        `SELECT ${FLAT_COLUMNS.map((c) => `${c}::text AS ${c}`).join(", ")} FROM staging.flat_sales WHERE org_id = $1 ORDER BY row_id`,
+        [demo],
+      )
+    ).rows;
+
+    // 2. Write them into YOUR company (only your company is visible now).
+    //    $1 = your company; the rest are arrays, unnested into rows.
+    await setTenant(client, orgId);
     const counts: SeedCounts = {
       categories: await count(
         client,
         `INSERT INTO public.categories (org_id, name)
-         SELECT $2, name FROM public.categories WHERE org_id = $1
+         SELECT $1, d.name FROM unnest($2::text[]) AS d (name)
          ON CONFLICT (org_id, name) DO NOTHING`,
-        params,
+        [orgId, categories.map((c) => c.name)],
       ),
       products: await count(
         client,
         `INSERT INTO public.products (org_id, name, category_id, price)
-         SELECT $2, p.name, tc.category_id, p.price
-         FROM public.products p
-         JOIN public.categories dc ON dc.org_id = p.org_id AND dc.category_id = p.category_id
-         JOIN public.categories tc ON tc.org_id = $2 AND tc.name = dc.name
-         WHERE p.org_id = $1
+         SELECT $1, d.name, tc.category_id, d.price
+         FROM unnest($2::text[], $3::text[], $4::numeric[]) AS d (name, category, price)
+         JOIN public.categories tc ON tc.org_id = $1 AND tc.name = d.category
          ON CONFLICT (org_id, name) DO NOTHING`,
-        params,
+        [orgId, products.map((p) => p.name), products.map((p) => p.category), products.map((p) => p.price)],
       ),
       customers: await count(
         client,
         `INSERT INTO public.customers (org_id, name, email, city)
-         SELECT $2, name, email, city FROM public.customers WHERE org_id = $1
+         SELECT $1, d.name, d.email, d.city FROM unnest($2::text[], $3::text[], $4::text[]) AS d (name, email, city)
          ON CONFLICT (org_id, email) DO NOTHING`,
-        params,
+        [orgId, customers.map((c) => c.name), customers.map((c) => c.email), customers.map((c) => c.city)],
       ),
       orders: await count(
         client,
         `INSERT INTO public.orders (org_id, order_number, order_date, customer_id)
-         SELECT $2, o.order_number, o.order_date, tc.customer_id
-         FROM public.orders o
-         JOIN public.customers dc ON dc.org_id = o.org_id AND dc.customer_id = o.customer_id
-         JOIN public.customers tc ON tc.org_id = $2 AND tc.email = dc.email
-         WHERE o.org_id = $1
-         ORDER BY o.order_date, o.order_number
+         SELECT $1, d.order_number, d.order_date, tc.customer_id
+         FROM unnest($2::text[], $3::date[], $4::text[]) WITH ORDINALITY AS d (order_number, order_date, email, n)
+         JOIN public.customers tc ON tc.org_id = $1 AND tc.email = d.email
+         ORDER BY d.n
          ON CONFLICT (org_id, order_number) DO NOTHING`,
-        params,
+        [orgId, orders.map((o) => o.order_number), orders.map((o) => o.order_date), orders.map((o) => o.email)],
       ),
       order_items: await count(
         client,
         `INSERT INTO public.order_items (org_id, order_id, line_no, product_id, quantity, unit_price)
-         SELECT $2, tor.order_id, i.line_no, tp.product_id, i.quantity, i.unit_price
-         FROM public.order_items i
-         JOIN public.orders   dor ON dor.org_id = i.org_id AND dor.order_id = i.order_id
-         JOIN public.orders   tor ON tor.org_id = $2 AND tor.order_number = dor.order_number
-         JOIN public.products dp  ON dp.org_id = i.org_id AND dp.product_id = i.product_id
-         JOIN public.products tp  ON tp.org_id = $2 AND tp.name = dp.name
-         WHERE i.org_id = $1
+         SELECT $1, tor.order_id, d.line_no, tp.product_id, d.quantity, d.unit_price
+         FROM unnest($2::text[], $3::int[], $4::text[], $5::int[], $6::numeric[])
+                AS d (order_number, line_no, product, quantity, unit_price)
+         JOIN public.orders   tor ON tor.org_id = $1 AND tor.order_number = d.order_number
+         JOIN public.products tp  ON tp.org_id = $1 AND tp.name = d.product
          ON CONFLICT (org_id, order_id, line_no) DO NOTHING`,
-        params,
+        [
+          orgId,
+          items.map((i) => i.order_number),
+          items.map((i) => i.line_no),
+          items.map((i) => i.product),
+          items.map((i) => i.quantity),
+          items.map((i) => i.unit_price),
+        ],
       ),
       // The flat spreadsheet too: compare_designs reads it for YOUR company.
       // It has no natural key, so copy it only if this company has none yet.
       flat_sales: await count(
         client,
-        `INSERT INTO staging.flat_sales
-           (org_id, order_number, order_date, customer_name, customer_email, customer_city,
-            product_name, category, unit_price, quantity)
-         SELECT $2, order_number, order_date, customer_name, customer_email, customer_city,
-                product_name, category, unit_price, quantity
-         FROM staging.flat_sales
-         WHERE org_id = $1
-           AND NOT EXISTS (SELECT 1 FROM staging.flat_sales WHERE org_id = $2)
-         ORDER BY row_id`,
-        params,
+        `INSERT INTO staging.flat_sales (org_id, ${FLAT_COLUMNS.join(", ")})
+         SELECT $1, ${FLAT_COLUMNS.map((c) => (c === "order_date" ? "d.order_date::date" : `d.${c}`)).join(", ")}
+         FROM unnest(${FLAT_COLUMNS.map((_, i) => `$${i + 2}::text[]`).join(", ")}) WITH ORDINALITY
+                AS d (${FLAT_COLUMNS.join(", ")}, n)
+         WHERE NOT EXISTS (SELECT 1 FROM staging.flat_sales WHERE org_id = $1)
+         ORDER BY d.n`,
+        [orgId, ...FLAT_COLUMNS.map((column) => flat.map((row) => row[column]))],
       ),
     };
     await client.query("COMMIT");
@@ -117,6 +176,23 @@ export async function seedCompany(client: Queryable, orgId: string): Promise<See
     throw error;
   }
 }
+
+/**
+ * staging.flat_sales columns copied as they are. All are read as text
+ * (order_date is a date column: read as 'YYYY-MM-DD', cast back on insert).
+ * Fixed names from this list only; nothing typed by a user goes into the SQL text.
+ */
+const FLAT_COLUMNS = [
+  "order_number",
+  "order_date",
+  "customer_name",
+  "customer_email",
+  "customer_city",
+  "product_name",
+  "category",
+  "unit_price",
+  "quantity",
+] as const;
 
 /** Runs one INSERT ... SELECT and returns how many rows it inserted. */
 async function count(client: Queryable, insertSql: string, params: unknown[]): Promise<number> {

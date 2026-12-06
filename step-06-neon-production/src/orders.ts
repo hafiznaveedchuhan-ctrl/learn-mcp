@@ -1,18 +1,18 @@
-import { withDb } from "./db";
 import { QUERIES } from "./queries";
+import type { TenantDb } from "./tenant";
 import { asUserData } from "./user-data";
 
 /**
  * create_order's database work: one order and all its lines in ONE
- * transaction, for ONE company (orgId, from the verified token).
+ * transaction (forTenant's), for ONE company (db.orgId, from the verified token).
  *
- *   BEGIN
+ *   BEGIN + set the company                (forTenant)
  *   lock this company's order numbers (an advisory lock that ends with the transaction)
  *   next number  SO-<year>-<NNNN>
  *   insert the order header      (only if the email is this company's customer)
  *   insert each line             (only if the product is in this company's catalog;
  *                                 unit_price copied from products.price right now)
- *   COMMIT, or ROLLBACK on ANY failure, so a header never survives without its lines
+ *   COMMIT, or ROLLBACK on ANY failure (forTenant), so a header never survives without its lines
  */
 
 export interface NewOrder {
@@ -42,57 +42,55 @@ export function todayUtc(): string {
   return new Date().toISOString().slice(0, 10);
 }
 
-export async function createOrder(orgId: string, order: NewOrder): Promise<CreatedOrder> {
-  return withDb(async (client) => {
-    await client.query("BEGIN");
-    try {
-      await client.query(QUERIES.lockCompanyOrders, [orgId]);
-      const year = order.orderDate.slice(0, 4);
-      const { rows: numbered } = await client.query<{ order_number: string }>(QUERIES.nextOrderNumber, [orgId, year]);
-      const orderNumber = numbered[0]!.order_number;
+/**
+ * Runs inside forTenant() (src/tenant.ts), which owns the transaction: it
+ * COMMITs when this returns and ROLLs BACK when this throws. So throwing
+ * OrderInputError after the header is inserted removes the header and every
+ * line before it: nothing half-done is ever saved.
+ */
+export async function createOrder(db: TenantDb, order: NewOrder): Promise<CreatedOrder> {
+  const orgId = db.orgId;
+  await db.query(QUERIES.lockCompanyOrders, [orgId]);
+  const year = order.orderDate.slice(0, 4);
+  const numbered = await db.query<{ order_number: string }>(QUERIES.nextOrderNumber, [orgId, year]);
+  const orderNumber = numbered[0]!.order_number;
 
-      const { rows: header } = await client.query<{ order_id: string; customer: string }>(QUERIES.insertOrder, [
-        orgId,
-        orderNumber,
-        order.orderDate,
-        order.customerEmail,
-      ]);
-      if (header.length === 0) {
-        throw new OrderInputError(
-          `No customer with the email ${asUserData(order.customerEmail)} in your company. Check the email ` +
-            "(compare_designs with comparison customer_cities lists your customers' emails). No order was created.",
-        );
-      }
-      const { order_id: orderId, customer } = header[0]!;
+  const header = await db.query<{ order_id: string; customer: string }>(QUERIES.insertOrder, [
+    orgId,
+    orderNumber,
+    order.orderDate,
+    order.customerEmail,
+  ]);
+  if (header.length === 0) {
+    throw new OrderInputError(
+      `No customer with the email ${asUserData(order.customerEmail)} in your company. Check the email ` +
+        "(compare_designs with comparison customer_cities lists your customers' emails). No order was created.",
+    );
+  }
+  const { order_id: orderId, customer } = header[0]!;
 
-      const created: CreatedOrder["lines"] = [];
-      const unknown: string[] = [];
-      for (const [index, line] of order.lines.entries()) {
-        const { rows } = await client.query<{ unit_price: number; line_total: number }>(QUERIES.insertOrderItem, [
-          orgId,
-          orderId,
-          index + 1,
-          line.product,
-          line.quantity,
-        ]);
-        if (rows.length === 0) unknown.push(line.product);
-        else created.push({ product: asUserData(line.product), quantity: line.quantity, ...rows[0]! });
-      }
-      if (unknown.length > 0) {
-        // The header (and any lines before) are already inserted: the ROLLBACK
-        // below removes them, so nothing half-done is ever saved.
-        throw new OrderInputError(
-          `Unknown product(s): ${unknown.map(asUserData).join(", ")}. Use the exact product names from your catalog ` +
-            "(get_sales_summary with by = product lists them). No order was created.",
-        );
-      }
+  const created: CreatedOrder["lines"] = [];
+  const unknown: string[] = [];
+  for (const [index, line] of order.lines.entries()) {
+    const rows = await db.query<{ unit_price: number; line_total: number }>(QUERIES.insertOrderItem, [
+      orgId,
+      orderId,
+      index + 1,
+      line.product,
+      line.quantity,
+    ]);
+    if (rows.length === 0) unknown.push(line.product);
+    else created.push({ product: asUserData(line.product), quantity: line.quantity, ...rows[0]! });
+  }
+  if (unknown.length > 0) {
+    // The header (and any lines before) are already inserted: forTenant's
+    // ROLLBACK removes them when this throws.
+    throw new OrderInputError(
+      `Unknown product(s): ${unknown.map(asUserData).join(", ")}. Use the exact product names from your catalog ` +
+        "(get_sales_summary with by = product lists them). No order was created.",
+    );
+  }
 
-      await client.query("COMMIT");
-      const total = Math.round(created.reduce((sum, l) => sum + l.line_total, 0) * 100) / 100;
-      return { order_number: orderNumber, order_date: order.orderDate, customer: asUserData(customer), lines: created, total };
-    } catch (error) {
-      await client.query("ROLLBACK").catch(() => {});
-      throw error;
-    }
-  });
+  const total = Math.round(created.reduce((sum, l) => sum + l.line_total, 0) * 100) / 100;
+  return { order_number: orderNumber, order_date: order.orderDate, customer: asUserData(customer), lines: created, total };
 }

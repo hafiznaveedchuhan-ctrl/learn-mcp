@@ -118,6 +118,35 @@ describe("the connector role (stockroom_connector)", () => {
   });
 });
 
+describe("the owner role (runs migrations and seeds)", () => {
+  // REPORTED, not assumed: does Neon give the owner (neondb_owner) BYPASSRLS?
+  // FORCE ROW LEVEL SECURITY binds a table's owner only if it has no BYPASSRLS.
+  // Either way this test checks that what we see matches what the flag says.
+  it("reports whether the owner has BYPASSRLS, and that FORCE behaves accordingly", async () => {
+    const { rows } = await withOwnerDb((c) =>
+      c.query<{ role: string; rolbypassrls: boolean; rolsuper: boolean }>(
+        "SELECT current_user AS role, rolbypassrls, rolsuper FROM pg_roles WHERE rolname = current_user",
+      ),
+    );
+    const owner = rows[0]!;
+    console.log(`[report] owner role ${owner.role}: rolbypassrls = ${owner.rolbypassrls}, rolsuper = ${owner.rolsuper}`);
+
+    // With NO company set, how many demo flat_sales rows does the owner see?
+    const seen = await withOwnerDb(async (c) => {
+      await c.query("BEGIN");
+      try {
+        const r = await c.query<{ n: number }>("SELECT count(*)::int AS n FROM staging.flat_sales WHERE org_id = 'demo-company'");
+        return r.rows[0]!.n;
+      } finally {
+        await c.query("ROLLBACK");
+      }
+    });
+    console.log(`[report] owner with no company set sees ${seen} demo flat_sales rows`);
+    if (owner.rolbypassrls || owner.rolsuper) expect(seen).toBe(196); // the policies don't bind it
+    else expect(seen).toBe(0); // FORCE binds the owner: it fails closed like everyone else
+  });
+});
+
 describe("TRUNCATE (row-level security doesn't apply to it)", () => {
   it("neither the connector nor the owner may TRUNCATE any business table", async () => {
     const tables = await orgTables();
