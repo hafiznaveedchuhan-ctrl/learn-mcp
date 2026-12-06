@@ -64,8 +64,21 @@ export type TenantResult = { ok: true; tenant: TenantContext } | { ok: false; re
 /**
  * Resolves the tenant for one request, or a 403 response that stops it before
  * any MCP code or tool runs. ONE D1 query: membership, current role and tier.
+ *
+ * `route` is a TEST SEAM (step 07, Phase F): the cross-tenant suite passes a
+ * planted router that ignores the tier (test/tenancy/planted-router.ts) to
+ * prove its detector catches that bug. Production can never choose it: the
+ * only caller, src/index.ts, passes three arguments, so the default (the real
+ * routeFor) is always used, and no flag, header, claim or stored value can set
+ * a parameter. test/tenancy/planted-router.test.ts fails if src/ ever passes a
+ * fourth argument or imports test code.
  */
-export async function resolveTenant(db: D1Database, claims: JWTPayload, requestId: string): Promise<TenantResult> {
+export async function resolveTenant(
+  db: D1Database,
+  claims: JWTPayload,
+  requestId: string,
+  route: (tier: Tier | undefined, storedBinding: string | null) => TenantBinding | undefined = routeFor,
+): Promise<TenantResult> {
   const userId = typeof claims.sub === "string" ? claims.sub : undefined;
   const orgClaim = claims[ORG_CLAIM];
   const orgId = typeof orgClaim === "string" && orgClaim.length > 0 ? orgClaim : undefined;
@@ -88,7 +101,7 @@ export async function resolveTenant(db: D1Database, claims: JWTPayload, requestI
     return refuse("You are not a member of the company this connection is for. Reconnect and choose one of your companies.");
   }
   const tier = toTier(row.tier);
-  const database = routeFor(tier, row.binding);
+  const database = route(tier, row.binding);
   if (!tier || !database) {
     // Fail closed: a company with no tenant row, an unknown tier, or a binding
     // that is not on the list for its tier is never quietly sent anywhere.

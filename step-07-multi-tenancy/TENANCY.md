@@ -184,18 +184,38 @@ Steps 11 to 15 will use the Phase C helpers:
 
 Prompt 6 is optional and **was not built in this step**. Linking a company's own OIDC provider with Better Auth's SSO plugin is how a real enterprise client (Lahore Supplies) would sign its staff into the right company, and it would also remove the email-verification limit above for that company. It's recorded here so the gap is visible.
 
-## 6. Proof: the cross-tenant suite *(Phase F)*
+## 6. Proof: the cross-tenant suite *(built in Phase F)*
 
-What `test/tenancy/` tries. Each test acts as one company against the other (Karachi Traders, shared, and Lahore Supplies, enterprise, in both directions), and every attempt must fail:
+`test/tenancy/` (5 test files, 23 tests) runs with `npm test`. Each file builds its own fresh pair of companies through the real sign-up, company and OAuth flows:
+- **Karachi Traders:** shared tier, `stockroom_test`; Rosa is admin, Sam is a member.
+- **Lahore Supplies:** enterprise tier, `stockroom_test_enterprise`; Ben is admin, Lee is a member.
 
-1. guessed order numbers and cursors;
-2. guessed resource and note URIs;
-3. the other company's KV settings key;
-4. a query with its `WHERE org_id` removed (RLS must still block it, in both databases);
-5. a token for a company the user isn't a member of;
-6. access after removal;
-7. enterprise rows never appearing in the shared database, and the reverse.
+Every attack runs in both directions.
 
-**Planted bug (a permanent test):** a router that ignores the tier. The suite must fail on it.
+**Run:** 2026-12-06, `npm test` → Test Files 21 passed (21), Tests 192 passed (192), Duration 918.48 s. First run, no reruns. Every row below passed in that run.
 
-*Results: to be recorded here after Phase F, from a real `npm test` run (no numbers until then).*
+| # | Attempt | Direction | Expected | Result | Test |
+|---|---|---|---|---|---|
+| 1 | Every read tool as A (describe_schema, all 10 business questions, 3 comparisons, 3 summaries, list_orders) | K→L, L→K | B's markers never appear; A's do (control) | Passed | tools T1 |
+| 1a | Guessed order filters (B's customer and product names) and a **forged cursor** pointing at B's real order | both | Only A's orders; a broken cursor gets the fixed message | Passed | tools T2 |
+| 1b | create_order with B's customer or B's product | both | Refused with the same text as a made-up one; B's order count unchanged | Passed | tools T3 |
+| 1c | list_company_members, list_my_companies, get/update_company_settings, remove_member and invite_member aimed at B | both | No B people, names or ids; B's settings unchanged; "not a member" for B's admin; an invitation goes to A only, and an extra `organizationId` is refused | Passed | tools T4 |
+| 1d | The tool list | — | Exactly the 12 tools covered above | Passed | tools |
+| 2 | resources/list and prompts/list | both companies | No resources and no prompts | Passed (an empty list or "method not found" -32601; the filtered run output didn't show which) | surfaces S1 |
+| 2b | Guessed URIs (`note://`, `order://`, `ui://`, the other company's KV key as a URI) and prompt names | both | An error, nothing of B in it | Passed | surfaces S2 |
+| 3 | KV: a sentinel in `org:<B>:settings`, then A reads and updates its settings | both | A never sees the sentinel; only A's key is cleared; B's entry stays byte for byte; every key matches `org:<id>:settings` | Passed | surfaces K1 |
+| 4 | RLS, query with **no WHERE**, as the connector, on `stockroom_test` (7 readable `org_id` tables) | Karachi, Lahore, no company | Karachi sees only Karachi (control); Lahore and no company see nothing | Passed | database D1 |
+| 4b | The same on `stockroom_test_enterprise` | Lahore, Karachi, no company | Lahore sees only Lahore (control); Karachi and no company see nothing | Passed | database D2 |
+| 5 | A token signed with the server's keys for the company the user is NOT in, and the picker's set-active for it | both | 403, no tool runs; set-active refused | Passed | authority A1 |
+| 6 | The next call after `remove_member` (same token) | Karachi (Sam), Lahore (Lee) | 403 on 3 tools; the admin still gets 200 | Passed | authority A2 |
+| 7 | Data location: real tenant contexts, checked by the detector `probeRouting` | both companies | Karachi reaches and writes in `stockroom_test`; Lahore in `stockroom_test_enterprise` | Passed | database D3 |
+| 7b | After real writes through the tools, owner counts in every `org_id` table of both databases | both | 0 rows in the other database; own database has 5 orders and 1 settings row | Passed | database D4 |
+| 8 | **Planted bug:** a router that ignores the tier (everyone goes to the shared database), passed to `resolveTenant`'s test seam | Lahore | The SAME detector (`probeRouting`) reports the leak, and every Lahore count in `stockroom_test` is 0 afterwards (the rollback is proven) | Passed (the detector fired) | planted P2 |
+| 8a | The real router, checked by the same detector | both | No problems | Passed | planted P1 |
+| 8b | The seam can't be reached from production | — | In `src/`, `resolveTenant` is called once (`index.ts`) with 3 arguments; no `src` file imports test code or names the planted router | Passed | planted P3 |
+
+**The test seam (Phase F's only change to `src/`).** `resolveTenant(db, claims, requestId, route = routeFor)`:
+- Production uses only the default: its only caller passes three arguments.
+- No flag, header, token claim or stored value can choose a router.
+- The planted router lives only in `test/tenancy/planted-router.ts`, which Wrangler never bundles.
+- P3 fails `npm test` if that ever changes.

@@ -1,0 +1,308 @@
+STEP 07, PHASE F PLAN: prove isolation (README prompt 7)
+=========================================================
+Status: APPROVED 2026-12-06 with 3 changes (marked [CHANGE 1..3] below).
+- [CHANGE 1] ONE detector. D3, P1 and P2 all use the same probeRouting():
+  real router -> []; planted router -> the leak. So the meta-test proves the
+  detector the suite relies on really fires.
+- [CHANGE 2] P2 proves its rollback: afterwards the owner counts every org_id
+  table in stockroom_test for the Lahore orgId, and each must be 0.
+- [CHANGE 3] After the F1 typecheck, `git diff src/` (read-only) is shown to
+  the learner. It must contain ONLY the optional route parameter on
+  resolveTenant plus its comment. Anything else in src/ = stop and report.
+Baseline: npm test is green at 169/169 (16 files, 2026-12-06).
+Scope: only step-07-multi-tenancy/.
+- No git write, no deploy, no secret put, no --remote, no create commands,
+  no neonctl or Neon MCP.
+- No connection string or secret is printed or logged (the tests use the
+  existing owner and connector helpers, which never print one).
+
+CONTEXT
+-------
+README prompt 7 asks for a cross-tenant suite in test/tenancy/:
+- two companies, one shared-tier and one dedicated;
+- company A tries to reach company B through every tool, resource and prompt,
+  through KV keys, through a query with its WHERE removed, by switching to a
+  company the user isn't in, and after removal;
+- every attempt must fail, the suite runs with npm test, and the results are
+  recorded in TENANCY.md.
+Phases C to E built the guards; Phase F proves them in BOTH directions, and
+adds a permanent planted bug (a router that ignores the tier) with a
+meta-test showing the suite catches it.
+
+Kept as is: test/tenancy.test.ts (step 04 to 07 tests) stays UNTOUCHED.
+test/tenancy/ is a new FOLDER beside it. vitest.config.ts has no include
+filter, so Vitest's default pattern (**/*.test.ts) already runs test/tenancy/*.test.ts
+(this is confirmed by the first run's file count, not assumed).
+
+Reused helpers only (no second harness):
+- test/oauth.ts: signUpUser, createCompany, addMember, connect,
+  signWithServerKeys, fetchWorker;
+- test/mcp-client.ts: callTool, mcpRequest;
+- test/owner-db.ts: withOwnerDb, withOwnerTenant, CONNECTOR_ROLE;
+- test/sales-fixtures.ts: insertKnownCompany, which takes a binding for the
+  enterprise database;
+- test/global-setup.ts: unchanged; it already resets and migrates BOTH test databases.
+
+-------------------------------------------------------------------------------
+1. THE TWO COMPANIES  (test/tenancy/companies.ts: a fixture module, not a test file)
+-------------------------------------------------------------------------------
+setupTwoCompanies(label) builds a FRESH pair for each test file. Files run
+in parallel (maxWorkers 3), so they never share rows.
+- Karachi Traders (tier shared, binding HYPERDRIVE -> stockroom_test):
+  - Rosa: signUpUser + createCompany "Karachi Traders <label>" -> admin;
+  - Sam: signUpUser + addMember(member);
+  - both connected to Karachi through the real OAuth picker (connect(cookie, orgId));
+  - data: insertKnownCompany(orgId, "Karachi<label>"), which writes the
+    orders, customers, products, flat sales and a settings row (USD/1/100).
+- Lahore Supplies (tier enterprise, binding HYPERDRIVE_ENTERPRISE ->
+  stockroom_test_enterprise):
+  - Ben: signUpUser + createCompany "Lahore Supplies <label>" -> admin;
+  - Lee: signUpUser + addMember(member) (needed for the B->A removal test);
+  - the tier is set in the test D1 BEFORE any data (UPDATE tenant ...: what
+    scripts/set-tier.ts prints for an operator);
+  - data: insertKnownCompany(orgId, "Lahore<label>", 2, "HYPERDRIVE_ENTERPRISE").
+- It returns, per company:
+  - orgId and the people (connection token, userId, email);
+  - its marker text;
+  - its binding;
+  - a few known values of its own: a customer email, a product name, and an
+    order_id read by the owner.
+- directions = [[karachi, lahore], [lahore, karachi]]. Every attack test
+  runs it.each over both directions (A->B and B->A).
+- Only fictional data.
+
+-------------------------------------------------------------------------------
+2. THE ATTEMPTS, FILE BY FILE  (every attempt must FAIL; both directions)
+-------------------------------------------------------------------------------
+test/tenancy/tools.test.ts  (attempt 1: all 12 tools)              8 tests
+  T1 (x2) Read sweep as A:
+     - calls: describe_schema; answer_business_question x 10 (all questions,
+       with month where needed); compare_designs x 3; get_sales_summary x 3;
+       list_orders with limit 25;
+     - CONTROL: A's own marker appears;
+     - B's marker never appears anywhere in the results.
+  T2 (x2) Guessed order numbers and cursors:
+     - list_orders with customer = B's customer name and product = B's
+       product name -> no orders;
+     - a FORGED cursor: take a real cursor from A's own list_orders, decode
+       it, put B's order_id and date in it (the filter fingerprint stays
+       valid). Each page is still only A's orders, B's never; a broken
+       cursor is refused with the fixed message;
+     - both companies use the fixture order numbers K-0001..K-0004, so a
+       "guessed" number is literally the same text in both: the test checks
+       totals, which differ by scale, to prove which company's row came back.
+  T3 (x2) create_order with B's customer email and with B's product -> refused
+     with the same "unknown" text as a made-up one; B's order count is
+     unchanged (owner count in B's OWN database).
+  T4 (x2) People and settings:
+     - list_company_members (as A's admin): no B email;
+     - list_my_companies: no B company name, and no ids at all;
+     - get_company_settings: A's values, never B's;
+     - update_company_settings: A changes A; B's row (owner read in B's
+       database) is unchanged;
+     - remove_member with B's admin email -> "is not a member of your
+       company" (identical to an unknown email), and B's member row is still there;
+     - invite_member with B's admin email:
+       - allowed by design (A may invite anyone to A);
+       - the invitation row's organizationId is A, never B;
+       - B's membership and invitations are unchanged;
+       - an extra organizationId argument naming B is refused by the strict schema.
+
+  Coverage of the 12 tools (tools/list is also asserted to be exactly these 12):
+  | Tool                     | Covered by                                         |
+  | describe_schema          | T1                                                 |
+  | answer_business_question | T1 (all 10 questions)                              |
+  | compare_designs          | T1 (all 3 comparisons)                             |
+  | get_sales_summary        | T1 (month, product, customer)                      |
+  | list_orders              | T1, T2 (filters + forged cursor)                   |
+  | create_order             | T3                                                 |
+  | list_company_members     | T4                                                 |
+  | list_my_companies        | T4                                                 |
+  | get_company_settings     | T4, K1                                             |
+  | update_company_settings  | T4, K1                                             |
+  | invite_member            | T4                                                 |
+  | remove_member            | T4, A2                                             |
+
+test/tenancy/surfaces.test.ts  (attempts 2 and 3)                  4 tests
+  S1 resources/list and prompts/list for BOTH companies: no resources and no
+     prompts. The server registers neither capability, so the answer may be
+     an empty list OR JSON-RPC -32601 "method not found". The test accepts
+     exactly those two and records which one really happens (a [report]
+     line). Anything else fails.
+  S2 Guessed URIs and names, for BOTH companies:
+     - resources/read of note://1, note://<B orgId>/1, order://K-0001,
+       order://<B orgId>/K-0001, ui://settings, org:<B orgId>:settings;
+     - prompts/get with names like "summarize_notes".
+     Every one is an error, and no B marker appears in any response.
+  K1 (x2) KV:
+     - the test writes a SENTINEL value straight into org:<B orgId>:settings
+       (a valid settings shape with a currency nobody uses, "XBK");
+     - as A: get_company_settings returns A's values, never the sentinel;
+     - update_company_settings deletes only org:<A orgId>:settings;
+     - B's key still holds the sentinel, byte for byte, and B's
+       get_company_settings returns it (proving it was untouched and read
+       only by B);
+     - finally, every key in SETTINGS_CACHE matches ^org:[^:]+:settings$.
+
+test/tenancy/database.test.ts  (attempts 4 and 7)                  4 tests
+  D1 RLS with NO WHERE, on stockroom_test, as the CONNECTOR (src/db.ts withDb,
+     the role the Worker uses), in a transaction that is always rolled back:
+     - for every org_id table the connector can read (from the catalog:
+       categories, products, customers, orders, order_items, company_settings,
+       flat_sales), run "SELECT org_id, count(*) FROM <table> GROUP BY org_id";
+     - with Karachi set: only Karachi's org_id comes back (and it is there: the control);
+     - with Lahore set: nothing (Lahore has no rows here, and Karachi's are hidden);
+     - with no company set: nothing.
+  D2 The same on stockroom_test_enterprise (withDb(fn, "HYPERDRIVE_ENTERPRISE")):
+     with Lahore set, only Lahore; with Karachi set, nothing; with none set,
+     nothing.
+  D3 Data location, from the REAL tenant contexts [CHANGE 1]:
+     - resolveTenant(env.AUTH_DB, claims, id) for each company (the claims
+       come from each real access token), with the real router;
+     - then probeRouting(ctx), THE SAME detector P1 and P2 use:
+       - it returns [] for both companies;
+       - it reports reached = stockroom_test (Karachi) and
+         stockroom_test_enterprise (Lahore).
+  D4 Rows never cross databases, after real writes through the tools:
+     - Lahore's create_order + update_company_settings and Karachi's the same;
+     - then the owner counts, per company, in EVERY org_id table of BOTH
+       databases (the list comes from the catalog);
+     - Lahore = 0 everywhere in stockroom_test; Karachi = 0 everywhere in
+       stockroom_test_enterprise; each company's own counts > 0 in its own
+       database (the control).
+
+test/tenancy/authority.test.ts  (attempts 5 and 6)                 3 tests
+  A1 A token for a company the user is NOT a member of -> 403, both ways:
+     - a token signed with the server's own keys (signWithServerKeys,
+       typ at+jwt, the right audience): Rosa with org_id = Lahore, and Ben
+       with org_id = Karachi -> HTTP 403, no result;
+     - the real picker refuses too: Rosa's set-active to Lahore through
+       /api/auth/organization/set-active is not OK, and no token for Lahore
+       can be minted for her.
+  A2 (x2) After remove_member, the next call is 403:
+     - Karachi: Rosa removes Sam with the TOOL; Sam's next call (same token)
+       -> 403;
+     - Lahore: Ben removes Lee -> 403;
+     - controls: before removal both calls were 200; after removal the
+       remaining admin still gets 200.
+
+test/tenancy/planted-router.test.ts  (attempt 8: the planted bug)  3 tests
+  The planted bug: a router that IGNORES THE TIER and sends every company to
+  the shared database (() => "HYPERDRIVE").
+  THE DETECTOR, probeRouting(ctx) (test/tenancy/planted-router.ts), used by
+  D3, P1 and P2 [CHANGE 1]:
+  - Through forTenant(ctx) it:
+    - reads current_database();
+    - writes a marker settings row with QUERIES.settingsUpsert and reads it
+      back inside the same transaction (so it proves where a WRITE lands);
+    - then throws a private Rollback sentinel, so forTenant rolls the
+      transaction back.
+  - It compares the database reached with the ONE test database the
+    registry (src/tenant-databases.ts) lists for the context's TIER.
+  - It returns { reached, problems }:
+    - problems = [] when they match;
+    - otherwise problems = ["<tier> company reached <db>, expected <db>",
+      "a write for <orgId> landed in <db>"].
+  P1 Real router, no leak: probeRouting on the contexts resolveTenant builds
+     with the REAL router -> problems [] for both companies.
+  P2 META-TEST, the seam on:
+     - resolveTenant(env.AUTH_DB, claims, id, plantedRouterIgnoresTier) for
+       Lahore -> the context says database HYPERDRIVE;
+     - probeRouting(ctx) reports the leak: "Lahore reached stockroom_test"
+       and "Lahore's write landed in the shared database";
+     - expect the problem list NOT to be empty, so the suite DOES detect the
+       bug;
+     - ROLLBACK PROOF [CHANGE 2]: afterwards, the owner counts the Lahore
+       orgId in EVERY org_id table of stockroom_test (the list comes from
+       the catalog), and every count must be 0. So the planted write really
+       left nothing behind.
+  P3 The seam can't be turned on in production (a source scan, like
+     query-check.test.ts):
+     - in src/, resolveTenant is called exactly once, in src/index.ts, with
+       exactly 3 arguments;
+     - no src file imports anything from test/;
+     - plantedRouterIgnoresTier exists only in test/tenancy/.
+
+  THE SEAM, and why production can't use it:
+  - src/tenant.ts: resolveTenant gets an optional 4th parameter
+      route: (tier, binding) => TenantBinding | undefined = routeFor
+    The body calls route(...) where it calls routeFor(...) today. Nothing
+    else changes.
+  - Production can't turn it on:
+    - the ONLY production caller, src/index.ts, passes three arguments, so
+      the default (the real routeFor) is always used;
+    - there is no flag, env var, header, token claim or database value that
+      chooses a router: a parameter can only be set by code that calls the
+      function, and no src file does;
+    - the planted router is defined only in test code (test/tenancy/), which
+      Wrangler never bundles: it bundles from src/index.ts;
+    - P3 makes this a test: adding a 4th argument in src, or importing test
+      code into src, fails npm test.
+  - The real router's tier rule is still covered by test/router.test.ts.
+
+Totals: tools 8 + surfaces 4 + database 4 + authority 3 + planted 3 = 22 new tests,
+plus, while building F1, the tools/list check made its OWN test ("is exactly
+the 12 tools this suite covers") instead of being folded into T1: 23 new tests.
+Expected total: 169 + 23 = 192, in 21 test files (16 + 5).
+This is a TARGET until a real run.
+
+-------------------------------------------------------------------------------
+3. FILES
+-------------------------------------------------------------------------------
+NEW
+- test/tenancy/companies.ts: setupTwoCompanies, directions, small read helpers.
+- test/tenancy/planted-router.ts: plantedRouterIgnoresTier, probeRouting
+  (test-only).
+- test/tenancy/tools.test.ts, surfaces.test.ts, database.test.ts,
+  authority.test.ts, planted-router.test.ts.
+CHANGED
+- src/tenant.ts: the optional route parameter of resolveTenant (default
+  routeFor) and a comment explaining why it exists. No behaviour change.
+- TENANCY.md: section 6 filled with the real results (below).
+- PROGRESS.md and HANDOFF.md: Phase F status with the real count.
+NOT TOUCHED
+- test/tenancy.test.ts, vitest.config.ts, global-setup.ts, README.md,
+  AGENTS.md, applied migrations, other steps.
+
+-------------------------------------------------------------------------------
+4. TENANCY.md, SECTION 6: "Proof: the cross-tenant suite" (filled after the run)
+-------------------------------------------------------------------------------
+- The run line: date, the npm test summary (files, tests, duration),
+  copied from the real output.
+- The table, one row per attempt and direction:
+  | # | Attempt                                    | Direction | Expected            | Result |
+  | 1 | every tool reaching the other company      | K->L, L->K | refused / not shown | <pass/fail from the run> |
+  | 1a| guessed order numbers, forged cursor       | both      | only own orders     |        |
+  | 2 | resources/list, prompts/list, guessed URIs | both      | none / error        | (and the -32601-or-empty observation) |
+  | 3 | KV key org:<other>:settings                | both      | never read/written  |        |
+  | 4 | RLS, query with no WHERE, shared DB        | both      | 0 rows of the other |        |
+  | 4b| RLS, query with no WHERE, enterprise DB    | both      | 0 rows of the other |        |
+  | 5 | token for a company not a member of        | both      | 403                 |        |
+  | 6 | next call after remove_member              | both      | 403                 |        |
+  | 7 | data location (current_database, counts)   | both      | own DB only         |        |
+  | 8 | planted router ignoring tier               | -         | the suite FAILS it  |        |
+- Results are only what the run printed. No invented timings.
+
+-------------------------------------------------------------------------------
+5. ORDER OF WORK  (ask before EVERY shell command, one at a time)
+-------------------------------------------------------------------------------
+ F1  src/tenant.ts seam + test/tenancy/ helpers and the 5 test files
+     -> npm run typecheck
+     -> `git diff src/` (read-only), shown to the learner [CHANGE 3]: only
+        the optional route parameter + its comment, otherwise stop and report.
+ F2  npm test (in the background, filtered to the summary, failures and
+     [report]; ask before reading the output). Target 192.
+     - Any failure: show the test names and a diagnosis, and fix nothing
+       until "haan".
+     - A failure that shows a real leak is a finding to report, not
+       something to hide.
+ F3  TENANCY.md section 6 with the real results; PROGRESS.md / HANDOFF.md.
+ Then STOP. No Phase G.
+
+-------------------------------------------------------------------------------
+6. WHAT I NEED FROM YOU
+-------------------------------------------------------------------------------
+- Nothing by hand: everything runs on the local test D1/KV and the existing
+  step-07-test databases.
+- Approvals for: typecheck, npm test, reading its output.
+- Review and commit in GitHub Desktop afterwards (I never commit).
