@@ -1,0 +1,75 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// Each step deploys as its own Worker, so earlier steps stay live while they are graded.
+	"name": "learn-mcp-step-07",
+	"main": "src/index.ts",
+	// Set to the day this step was created. No nodejs_compat flag: Node.js
+	// compatibility is on by default for dates from 2026-08-04.
+	// Step 07 was created 2026-12-06 (UTC), but the pinned workerd (1.20261127.1,
+	// via wrangler 4.169.0) supports dates only up to 2026-12-04, so local dev and
+	// tests need that date (the same as step 06).
+	"compatibility_date": "2026-12-04",
+	"observability": {
+		"enabled": true
+	},
+	// Serve ONLY the one workers.dev URL that BETTER_AUTH_URL names. Preview URLs
+	// (one per uploaded version) have a different host, but tokens are issued by
+	// and minted for <BETTER_AUTH_URL>/mcp, so sign-in there would be broken and
+	// each preview would be one more public copy of the server to worry about.
+	"workers_dev": true,
+	"preview_urls": false,
+	// Some dependencies import "zod" and others "zod/v4". Without this alias the
+	// bundle gets two copies of Zod and the Worker fails at startup with
+	// "ZodLazy is not a constructor". Pointing both at one copy fixes it.
+	"alias": {
+		"zod/v4": "zod"
+	},
+	// Public origin of this Worker: Better Auth's base URL, and the base of the
+	// MCP resource (<BETTER_AUTH_URL>/mcp) that every access token is minted for.
+	// Not a secret. Local dev overrides it in .dev.vars (http://localhost:8787).
+	"vars": {
+		"BETTER_AUTH_URL": "https://learn-mcp-step-07.hafiznaveedchuhan.workers.dev"
+	},
+	// No KV in step 05: the notes from steps 2 to 4 are replaced by sales data in
+	// Neon Postgres.
+	// Since step 06: the Worker reaches Neon ONLY through Hyperdrive, which pools
+	// the connections, as the least-privilege stockroom_connector role (migration
+	// 0005). The connection string lives in the Hyperdrive config, never here and
+	// never as a Worker secret.
+	// Step 07 has its OWN config for Neon branch step-07 (the role's DIRECT
+	// string, query caching off). PLACEHOLDER below: replace it with the id that
+	// `wrangler hyperdrive create learn-mcp-step-07 ... --caching-disabled` prints.
+	// A deploy with the placeholder fails, which is what we want.
+	// Query caching is OFF on that config: the cache keys on the query text, not
+	// on the company set inside the transaction, so it could hand one company's
+	// rows to another (book lesson 19.9).
+	// Local dev: `npm run dev` loads CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE
+	// from the git-ignored .env.local (Cloudflare's recommended way, so no
+	// credential is ever committed). Tests set it in vitest.config.ts.
+	"hyperdrive": [
+		{
+			"binding": "HYPERDRIVE",
+			"id": "REPLACE_WITH_STEP_07_HYPERDRIVE_ID"
+		},
+		// Step 07, the enterprise tier: Lahore Supplies' OWN database
+		// (stockroom_enterprise on branch step-07), with its own config, also
+		// with query caching OFF. Every binding here must also be listed in
+		// src/tenant-databases.ts, or the router never opens it.
+		// PLACEHOLDER until `wrangler hyperdrive create learn-mcp-step-07-enterprise ...`.
+		// Local dev: CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE in .env.local.
+		{
+			"binding": "HYPERDRIVE_ENTERPRISE",
+			"id": "REPLACE_WITH_STEP_07_ENTERPRISE_HYPERDRIVE_ID"
+		}
+	],
+	// Better Auth's database (users, sessions, OAuth clients, companies, members).
+	// D1 holds auth data only. Step 07 has its OWN database, created with
+	// `node .\node_modules\wrangler\bin\wrangler.js d1 create learn-mcp-step-07-auth`.
+	"d1_databases": [
+		{
+			"binding": "AUTH_DB",
+			"database_name": "learn-mcp-step-07-auth",
+			"database_id": "e25452dd-826c-4d42-88ea-6ec3615743bc"
+		}
+	]
+}
