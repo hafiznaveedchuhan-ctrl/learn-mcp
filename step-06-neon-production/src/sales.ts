@@ -1,17 +1,16 @@
 import { withDb } from "./db";
+import { QUERIES } from "./queries";
 import { asUserData } from "./user-data";
 
 /**
- * The ONLY place with sales SQL. Every query is FIXED text written and
- * reviewed here, with parameters ($1, $2, ...) for the values: the model never
- * sends SQL, and a value can never change what a query does.
+ * The sales functions behind the tools. All business SQL lives in
+ * src/queries.ts; this file only picks a statement, binds its parameters and
+ * shapes the rows for the model.
  *
  * Tenant rule: every function that reads business rows takes `orgId` as its
- * FIRST argument, and every query filters WHERE org_id = $1. The caller
- * (src/server.ts) passes requireIdentity(ctx).orgId: the company from the
- * verified token, never from tool input. The flat table is filtered the same
- * way (section 6b of the plan), so the old design can't leak another
- * company's rows either.
+ * FIRST argument and passes it as $1. The caller (src/server.ts) passes
+ * requireIdentity(ctx).orgId: the company from the verified token, never from
+ * tool input.
  */
 
 /** One result row: plain JSON values only, small enough for a model's context. */
@@ -38,11 +37,11 @@ async function query(sql: string, params: unknown[]): Promise<Row[]> {
   return withDb(async (client) => clean((await client.query(sql, params)).rows));
 }
 
-// Revenue is always the price on each sale (order_items.unit_price), never
-// today's catalog price, so past months never change when a price does.
-const LINE_TOTAL = "i.quantity * i.unit_price";
-const JOIN_ITEMS = "JOIN public.order_items i ON i.org_id = o.org_id AND i.order_id = o.order_id";
-const JOIN_PRODUCT = "JOIN public.products p ON p.org_id = i.org_id AND p.product_id = i.product_id";
+/** An optional date range, YYYY-MM-DD, both ends inclusive. */
+export interface DateRange {
+  from?: string;
+  to?: string;
+}
 
 // ---------------------------------------------------------------------------
 // answer_business_question
@@ -82,140 +81,160 @@ export async function answerBusinessQuestion(
   const { limit, month } = options;
   switch (question) {
     case "monthly_revenue":
-      return query(
-        `SELECT to_char(o.order_date, 'YYYY-MM')            AS month,
-                count(DISTINCT o.order_id)::int              AS orders,
-                round(sum(${LINE_TOTAL}), 2)::float8         AS revenue
-         FROM public.orders o ${JOIN_ITEMS}
-         WHERE o.org_id = $1
-         GROUP BY 1 ORDER BY 1`,
-        [orgId],
-      );
-
+      return query(QUERIES.revenueByMonth, [orgId, null, null]);
     case "top_products":
-      return query(
-        `SELECT p.name AS product, sum(i.quantity)::int AS units, round(sum(${LINE_TOTAL}), 2)::float8 AS revenue
-         FROM public.order_items i ${JOIN_PRODUCT}
-         WHERE i.org_id = $1
-         GROUP BY p.product_id, p.name
-         ORDER BY revenue DESC, product
-         LIMIT $2`,
-        [orgId, limit],
-      );
-
+      return query(QUERIES.revenueByProduct, [orgId, null, null, limit]);
     case "best_customers":
-      return query(
-        `SELECT c.name AS customer, c.city, count(DISTINCT o.order_id)::int AS orders,
-                round(sum(${LINE_TOTAL}), 2)::float8 AS spend
-         FROM public.customers c
-         JOIN public.orders o ON o.org_id = c.org_id AND o.customer_id = c.customer_id
-         ${JOIN_ITEMS}
-         WHERE c.org_id = $1
-         GROUP BY c.customer_id, c.name, c.city
-         ORDER BY spend DESC, customer
-         LIMIT $2`,
-        [orgId, limit],
-      );
-
+      return query(QUERIES.revenueByCustomer, [orgId, null, null, limit]);
     case "revenue_by_category":
-      return query(
-        `SELECT cat.name AS category, sum(i.quantity)::int AS units, round(sum(${LINE_TOTAL}), 2)::float8 AS revenue
-         FROM public.order_items i ${JOIN_PRODUCT}
-         JOIN public.categories cat ON cat.org_id = p.org_id AND cat.category_id = p.category_id
-         WHERE i.org_id = $1
-         GROUP BY cat.category_id, cat.name
-         ORDER BY revenue DESC, category`,
-        [orgId],
-      );
-
+      return query(QUERIES.revenueByCategory, [orgId]);
     case "customers_by_city":
-      return query(
-        `SELECT city, count(*)::int AS customers
-         FROM public.customers
-         WHERE org_id = $1
-         GROUP BY city ORDER BY customers DESC, city`,
-        [orgId],
-      );
-
+      return query(QUERIES.customersByCity, [orgId]);
     case "average_order_value":
-      return query(
-        `WITH totals AS (
-           SELECT o.order_id, sum(${LINE_TOTAL}) AS total
-           FROM public.orders o ${JOIN_ITEMS}
-           WHERE o.org_id = $1
-           GROUP BY o.order_id
-         )
-         SELECT count(*)::int                                AS orders,
-                coalesce(round(sum(total), 2), 0)::float8    AS revenue,
-                coalesce(round(avg(total), 2), 0)::float8    AS average_order_value
-         FROM totals`,
-        [orgId],
-      );
-
+      return query(QUERIES.averageOrderValue, [orgId]);
     case "month_summary":
-      return query(
-        `SELECT $2::text                                         AS month,
-                count(DISTINCT o.order_id)::int                  AS orders,
-                count(DISTINCT o.customer_id)::int               AS customers,
-                coalesce(round(sum(${LINE_TOTAL}), 2), 0)::float8 AS revenue
-         FROM public.orders o ${JOIN_ITEMS}
-         WHERE o.org_id = $1
-           AND date_trunc('month', o.order_date) = to_date($2, 'YYYY-MM')`,
-        [orgId, month],
-      );
-
+      return query(QUERIES.monthSummary, [orgId, month]);
     case "top_products_in_month":
-      return query(
-        `SELECT p.name AS product, sum(i.quantity)::int AS units, round(sum(${LINE_TOTAL}), 2)::float8 AS revenue
-         FROM public.orders o ${JOIN_ITEMS} ${JOIN_PRODUCT}
-         WHERE o.org_id = $1
-           AND date_trunc('month', o.order_date) = to_date($2, 'YYYY-MM')
-         GROUP BY p.product_id, p.name
-         ORDER BY revenue DESC, product
-         LIMIT $3`,
-        [orgId, month, limit],
-      );
-
+      return query(QUERIES.topProductsInMonth, [orgId, month, limit]);
     case "customers_without_recent_orders":
-      // Measured from the company's LATEST order, not from today, so the
-      // answer is the same whenever it is asked about the same data.
-      return query(
-        `WITH last_orders AS (
-           SELECT c.name, c.city, max(o.order_date) AS last_order
-           FROM public.customers c
-           JOIN public.orders o ON o.org_id = c.org_id AND o.customer_id = c.customer_id
-           WHERE c.org_id = $1
-           GROUP BY c.customer_id, c.name, c.city
-         ),
-         latest AS (SELECT max(order_date) AS day FROM public.orders WHERE org_id = $1)
-         SELECT l.name AS customer, l.city,
-                to_char(l.last_order, 'YYYY-MM-DD')    AS last_order,
-                (latest.day - l.last_order)::int       AS days_before_latest_order
-         FROM last_orders l, latest
-         WHERE l.last_order < latest.day - $2::int
-         ORDER BY l.last_order, customer`,
-        [orgId, INACTIVE_DAYS],
-      );
-
+      return query(QUERIES.customersWithoutRecentOrders, [orgId, INACTIVE_DAYS]);
     case "price_history": {
-      const rows = await withDb(async (client) =>
-        (
-          await client.query<{ product: string; current_price: number; sold_at: string[] }>(
-            `SELECT p.name AS product, p.price::float8 AS current_price,
-                    array_agg(DISTINCT i.unit_price ORDER BY i.unit_price)::text[] AS sold_at
-             FROM public.products p
-             JOIN public.order_items i ON i.org_id = p.org_id AND i.product_id = p.product_id
-             WHERE p.org_id = $1
-             GROUP BY p.product_id, p.name, p.price
-             HAVING count(DISTINCT i.unit_price) > 1 OR bool_or(i.unit_price <> p.price)
-             ORDER BY product`,
-            [orgId],
-          )
-        ).rows,
+      const rows = await withDb(
+        async (client) =>
+          (await client.query<{ product: string; current_price: number; sold_at: string[] }>(QUERIES.priceHistory, [orgId])).rows,
       );
       return clean(rows.map((r) => ({ product: r.product, current_price: r.current_price, sold_at: r.sold_at.join(", ") })));
     }
   }
+}
+
+// ---------------------------------------------------------------------------
+// get_sales_summary: the same month / product / customer queries, with a range
+// ---------------------------------------------------------------------------
+
+export const SUMMARY_BY = ["month", "product", "customer"] as const;
+export type SummaryBy = (typeof SUMMARY_BY)[number];
+
+export interface SalesSummary {
+  rows: Row[];
+  totals: { orders: number; revenue: number };
+}
+
+/** Totals by month, product or customer for ONE company, in an optional date range. */
+export async function salesSummary(orgId: string, by: SummaryBy, range: DateRange, limit: number): Promise<SalesSummary> {
+  const from = range.from ?? null;
+  const to = range.to ?? null;
+  return withDb(async (client) => {
+    const grouped =
+      by === "month"
+        ? await client.query(QUERIES.revenueByMonth, [orgId, from, to])
+        : await client.query(by === "product" ? QUERIES.revenueByProduct : QUERIES.revenueByCustomer, [orgId, from, to, limit]);
+    const totals = await client.query<{ orders: number; revenue: number }>(QUERIES.salesTotals, [orgId, from, to]);
+    return { rows: clean(grouped.rows), totals: totals.rows[0] ?? { orders: 0, revenue: 0 } };
+  });
+}
+
+// ---------------------------------------------------------------------------
+// list_orders: filters and an opaque cursor (keyset pagination)
+// ---------------------------------------------------------------------------
+
+export interface OrderFilters extends DateRange {
+  /** Part of the customer's name, case-insensitive. */
+  customer?: string;
+  /** Part of a product's name, case-insensitive: orders with at least one such line. */
+  product?: string;
+}
+
+export interface OrderPage {
+  orders: Row[];
+  nextCursor: string | null;
+}
+
+/** A cursor the caller can act on: start again without it. */
+export class CursorError extends Error {}
+
+/** Turns "50%_off" into an ILIKE "contains" pattern that matches it literally. */
+function containsPattern(text: string | undefined): string | null {
+  if (text === undefined) return null;
+  return `%${text.replace(/[\\%_]/g, (ch) => `\\${ch}`)}%`;
+}
+
+/**
+ * A short fingerprint of the filters (32-bit FNV-1a, hex). The cursor carries
+ * it, so a cursor from one search can't be reused with different filters and
+ * silently skip rows. It is not a secret and needs none: whatever a cursor
+ * says, the query still only reads the caller's company.
+ */
+function filterFingerprint(filters: OrderFilters): string {
+  const text = JSON.stringify([filters.from ?? null, filters.to ?? null, filters.customer ?? null, filters.product ?? null]);
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
+interface CursorPosition {
+  d: string; // order_date of the last row shown, YYYY-MM-DD
+  id: string; // its order_id (a bigint, as text)
+  f: string; // the filter fingerprint
+}
+
+function encodeCursor(position: CursorPosition): string {
+  return btoa(JSON.stringify(position)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function decodeCursor(cursor: string, filters: OrderFilters): CursorPosition {
+  let position: Partial<CursorPosition>;
+  try {
+    const base64 = cursor.replace(/-/g, "+").replace(/_/g, "/");
+    position = JSON.parse(atob(base64)) as Partial<CursorPosition>;
+  } catch {
+    throw new CursorError("This cursor is not valid. Call list_orders again without cursor to start from the newest orders.");
+  }
+  if (
+    typeof position.d !== "string" ||
+    !/^\d{4}-\d{2}-\d{2}$/.test(position.d) ||
+    typeof position.id !== "string" ||
+    !/^\d{1,19}$/.test(position.id) ||
+    typeof position.f !== "string"
+  ) {
+    throw new CursorError("This cursor is not valid. Call list_orders again without cursor to start from the newest orders.");
+  }
+  if (position.f !== filterFingerprint(filters)) {
+    throw new CursorError(
+      "This cursor belongs to a search with different filters. Use the same from, to, customer and product as the call that returned it, or start again without cursor.",
+    );
+  }
+  return position as CursorPosition;
+}
+
+/** One page of ONE company's orders, newest first. */
+export async function listOrders(orgId: string, filters: OrderFilters, limit: number, cursor?: string): Promise<OrderPage> {
+  const after = cursor === undefined ? undefined : decodeCursor(cursor, filters);
+  // Fetch one extra row: if it comes back, there is another page.
+  const rows = await withDb(
+    async (client) =>
+      (
+        await client.query<{ order_id: string; order_date: string } & Record<string, unknown>>(QUERIES.listOrders, [
+          orgId,
+          filters.from ?? null,
+          filters.to ?? null,
+          containsPattern(filters.customer),
+          containsPattern(filters.product),
+          after?.d ?? null,
+          after?.id ?? null,
+          limit + 1,
+        ])
+      ).rows,
+  );
+  const shown = rows.slice(0, limit);
+  const last = shown.at(-1);
+  const nextCursor =
+    rows.length > limit && last ? encodeCursor({ d: last.order_date, id: last.order_id, f: filterFingerprint(filters) }) : null;
+  // order_id is an internal key: it stays inside the cursor, not in the rows.
+  return { orders: clean(shown.map(({ order_id: _id, ...rest }) => rest)), nextCursor };
 }
 
 // ---------------------------------------------------------------------------
@@ -238,22 +257,11 @@ export async function compareDesigns(orgId: string, comparison: Comparison): Pro
       const [flatRaw, normalizedRaw] = await withDb(async (client) => [
         (
           await client.query<{ email: string; customer: string; cities: string; city_count: number; rows: number }>(
-            `SELECT customer_email AS email, min(customer_name) AS customer,
-                    string_agg(DISTINCT customer_city, ', ' ORDER BY customer_city) AS cities,
-                    count(DISTINCT customer_city)::int AS city_count,
-                    count(*)::int AS rows
-             FROM staging.flat_sales
-             WHERE org_id = $1
-             GROUP BY customer_email ORDER BY customer`,
+            QUERIES.flatCustomerCities,
             [orgId],
           )
         ).rows,
-        (
-          await client.query<{ customer: string; email: string; city: string }>(
-            "SELECT name AS customer, email, city FROM public.customers WHERE org_id = $1 ORDER BY name",
-            [orgId],
-          )
-        ).rows,
+        (await client.query<{ customer: string; email: string; city: string }>(QUERIES.customerCities, [orgId])).rows,
       ] as const);
       const findings: string[] = [];
       for (const f of flatRaw) {
@@ -273,26 +281,8 @@ export async function compareDesigns(orgId: string, comparison: Comparison): Pro
 
     case "total_revenue": {
       const [flat, normalized] = await withDb(async (client) => [
-        (
-          await client.query<{ rows: number; list_rows_skipped: number; revenue: number }>(
-            // A list cell ("1850.00, 420.00") can't be multiplied, so the flat
-            // table can only total its single-value rows.
-            `SELECT count(*)::int AS rows,
-                    count(*) FILTER (WHERE unit_price LIKE '%,%' OR quantity LIKE '%,%')::int AS list_rows_skipped,
-                    coalesce(round(sum(unit_price::numeric * quantity::numeric)
-                      FILTER (WHERE unit_price NOT LIKE '%,%' AND quantity NOT LIKE '%,%'), 2), 0)::float8 AS revenue
-             FROM staging.flat_sales
-             WHERE org_id = $1`,
-            [orgId],
-          )
-        ).rows[0],
-        (
-          await client.query<{ order_lines: number; revenue: number }>(
-            `SELECT count(*)::int AS order_lines, coalesce(round(sum(quantity * unit_price), 2), 0)::float8 AS revenue
-             FROM public.order_items WHERE org_id = $1`,
-            [orgId],
-          )
-        ).rows[0],
+        (await client.query<{ rows: number; list_rows_skipped: number; revenue: number }>(QUERIES.flatRevenue, [orgId])).rows[0],
+        (await client.query<{ order_lines: number; revenue: number }>(QUERIES.normalizedRevenue, [orgId])).rows[0],
       ] as const);
       const findings: string[] = [];
       if (flat && normalized) {
@@ -309,28 +299,11 @@ export async function compareDesigns(orgId: string, comparison: Comparison): Pro
     case "product_prices": {
       const [flatRaw, normalizedRaw] = await withDb(async (client) => [
         (
-          await client.query<{ product: string; prices_typed: string; price_count: number; rows: number }>(
-            `SELECT product_name AS product,
-                    string_agg(DISTINCT unit_price, ', ' ORDER BY unit_price) AS prices_typed,
-                    count(DISTINCT unit_price)::int AS price_count,
-                    count(*)::int AS rows
-             FROM staging.flat_sales
-             WHERE org_id = $1 AND product_name NOT LIKE '%,%'
-             GROUP BY product_name ORDER BY product`,
-            [orgId],
-          )
+          await client.query<{ product: string; prices_typed: string; price_count: number; rows: number }>(QUERIES.flatProductPrices, [
+            orgId,
+          ])
         ).rows,
-        (
-          await client.query<{ product: string; current_price: number; sold_at: string[] }>(
-            `SELECT p.name AS product, p.price::float8 AS current_price,
-                    array_remove(array_agg(DISTINCT i.unit_price ORDER BY i.unit_price), NULL)::text[] AS sold_at
-             FROM public.products p
-             LEFT JOIN public.order_items i ON i.org_id = p.org_id AND i.product_id = p.product_id
-             WHERE p.org_id = $1
-             GROUP BY p.product_id, p.name, p.price ORDER BY product`,
-            [orgId],
-          )
-        ).rows,
+        (await client.query<{ product: string; current_price: number; sold_at: string[] }>(QUERIES.productPrices, [orgId])).rows,
       ] as const);
       const findings: string[] = [];
       for (const f of flatRaw) {
@@ -354,7 +327,7 @@ export async function compareDesigns(orgId: string, comparison: Comparison): Pro
 }
 
 // ---------------------------------------------------------------------------
-// describe_schema
+// describe_schema: the Postgres catalog only (structure, never business rows)
 // ---------------------------------------------------------------------------
 
 /** The tables describe_schema explains, with a one-line purpose each. */
@@ -380,7 +353,8 @@ const CONSTRAINT_TYPES = { p: "primary_key", f: "foreign_key", u: "unique", c: "
  * Tables, columns and constraints, read live from the Postgres catalog.
  * Structure only: no rows, no counts, no business data. The structure is the
  * same for every company, so there is no org_id to filter on and nothing one
- * company could learn about another.
+ * company could learn about another. (Catalog queries, so they live here and
+ * not in the business-query registry.)
  */
 export async function describeSchema(): Promise<TableDescription[]> {
   const names = SCHEMA_TABLES.map(([name]) => name);

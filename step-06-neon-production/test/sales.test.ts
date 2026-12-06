@@ -82,7 +82,7 @@ beforeAll(async () => {
 });
 
 describe("tools/list", () => {
-  it("lists exactly the four tools; the three sales tools are read-only and take no SQL, company or user", async () => {
+  it("lists exactly the six tools; all are read-only and take no SQL, company or user", async () => {
     const res = await mcpRequest<{
       tools: Array<{ name: string; annotations?: { readOnlyHint?: boolean }; inputSchema: { properties?: Record<string, unknown> } }>;
     }>(known.token, "tools/list", {});
@@ -91,7 +91,9 @@ describe("tools/list", () => {
       "answer_business_question",
       "compare_designs",
       "describe_schema",
+      "get_sales_summary",
       "list_company_members",
+      "list_orders",
     ]);
     const forbidden = ["sql", "query", "orgId", "org_id", "userId", "user_id", "companyId", "organizationId"];
     for (const tool of tools) {

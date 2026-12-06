@@ -5,11 +5,15 @@ import { listCompanyMembers, MAX_MEMBERS } from "./members";
 import {
   BUSINESS_QUESTIONS,
   COMPARISONS,
+  CursorError,
   NEEDS_MONTH,
+  SUMMARY_BY,
   USES_LIMIT,
   answerBusinessQuestion,
   compareDesigns,
   describeSchema,
+  listOrders,
+  salesSummary,
 } from "./sales";
 import { asUserData } from "./user-data";
 
@@ -30,8 +34,24 @@ export function createServer(): McpServer {
   registerDescribeSchema(server);
   registerAnswerBusinessQuestion(server);
   registerCompareDesigns(server);
+  registerListOrders(server);
+  registerGetSalesSummary(server);
   registerListCompanyMembers(server);
   return server;
+}
+
+/** A real calendar date as YYYY-MM-DD (2026-02-30 is refused). */
+const dateSchema = (what: string) =>
+  z.iso
+    .date(`${what} must be a real date as YYYY-MM-DD, for example 2026-10-01`)
+    .describe(`${what} as YYYY-MM-DD, inclusive.`);
+
+/** A range is valid when both ends are given in order (or either is missing). */
+function badRange(from?: string, to?: string): string | undefined {
+  if (from !== undefined && to !== undefined && to < from) {
+    return `to (${to}) is before from (${from}). Swap them, or leave one out.`;
+  }
+  return undefined;
 }
 
 /** A recoverable tool error: the model reads the text and can try again differently. */
@@ -202,6 +222,140 @@ function registerCompareDesigns(server: McpServer): void {
         `${comparison}: ${result.findings.join(" ")} ${USER_DATA_NOTE} ` +
         JSON.stringify({ flat: result.flat, normalized: result.normalized });
       return { content: [{ type: "text", text }], structuredContent: { comparison, ...result } };
+    },
+  );
+}
+
+function registerListOrders(server: McpServer): void {
+  server.registerTool(
+    "list_orders",
+    {
+      title: "List orders, a page at a time",
+      description:
+        "List the signed-in user's company orders, newest first, one small page at a time. Each order shows its number, " +
+        "date, customer, city, number of lines and total. Optional filters: from and to (a date range, inclusive), " +
+        "customer (part of the customer's name) and product (part of a product's name: orders containing it). " +
+        "limit is the page size, 1 to 25 (default 10). When next_cursor is not null there are more orders: call again " +
+        "with the SAME filters and cursor set to next_cursor. Don't page through everything to answer a total: use " +
+        "get_sales_summary for totals by month, product or customer.",
+      inputSchema: z.object({
+        from: dateSchema("Start date").optional(),
+        to: dateSchema("End date").optional(),
+        customer: z
+          .string()
+          .trim()
+          .min(1, "customer must not be empty")
+          .max(100, "customer must be at most 100 characters")
+          .optional()
+          .describe("Part of the customer's name, any case, for example 'karachi'."),
+        product: z
+          .string()
+          .trim()
+          .min(1, "product must not be empty")
+          .max(100, "product must be at most 100 characters")
+          .optional()
+          .describe("Part of a product's name, any case, for example 'rice'."),
+        limit: z
+          .number()
+          .int("limit must be a whole number from 1 to 25")
+          .min(1, "limit must be from 1 to 25")
+          .max(25, "limit must be from 1 to 25")
+          .optional()
+          .describe("Orders per page, 1 to 25. Defaults to 10."),
+        cursor: z
+          .string()
+          .max(200, "cursor must be the next_cursor value from the previous page")
+          .optional()
+          .describe("next_cursor from the previous page. Leave it out for the first page."),
+      }),
+      outputSchema: z.object({
+        orders: z.array(rowSchema),
+        page: z.object({ count: z.number().int(), page_total: z.number() }),
+        next_cursor: z.string().nullable(),
+      }),
+      annotations: READ_ONLY,
+    },
+    async ({ from, to, customer, product, limit, cursor }, ctx) => {
+      // The company comes ONLY from the verified token.
+      const { orgId } = requireIdentity(ctx);
+      const rangeError = badRange(from, to);
+      if (rangeError) return toolError(rangeError);
+
+      let result;
+      try {
+        result = await listOrders(orgId, { from, to, customer, product }, limit ?? 10, cursor);
+      } catch (error) {
+        if (error instanceof CursorError) return toolError(error.message);
+        return databaseError("list_orders", error);
+      }
+      const pageTotal = Math.round(result.orders.reduce((sum, o) => sum + Number(o.total ?? 0), 0) * 100) / 100;
+      const page = { count: result.orders.length, page_total: pageTotal };
+      const more = result.nextCursor ? "More orders: call again with the same filters and cursor = next_cursor." : "No more orders.";
+      const text =
+        result.orders.length === 0
+          ? "list_orders: no orders match these filters for your company."
+          : `list_orders: ${page.count} order(s), page total ${page.page_total}. ${more} ${USER_DATA_NOTE} ` +
+            JSON.stringify({ orders: result.orders, next_cursor: result.nextCursor });
+      return {
+        content: [{ type: "text", text }],
+        structuredContent: { orders: result.orders, page, next_cursor: result.nextCursor },
+      };
+    },
+  );
+}
+
+function registerGetSalesSummary(server: McpServer): void {
+  server.registerTool(
+    "get_sales_summary",
+    {
+      title: "Sales totals by month, product or customer",
+      description:
+        "Totals for the signed-in user's company, grouped by month, product or customer, with the overall number of " +
+        "orders and revenue. Optional from and to limit it to a date range (inclusive). For product and customer, limit " +
+        "(1 to 20, default 5) keeps only the top rows by revenue; month always returns every month in the range. " +
+        "Revenue uses the price paid on each sale. Use this instead of paging through list_orders to answer " +
+        "'how much did we sell?' questions.",
+      inputSchema: z.object({
+        by: z
+          .enum(SUMMARY_BY, `by must be one of: ${SUMMARY_BY.join(", ")}`)
+          .describe("Group the totals by month, product or customer."),
+        from: dateSchema("Start date").optional(),
+        to: dateSchema("End date").optional(),
+        limit: z
+          .number()
+          .int("limit must be a whole number from 1 to 20")
+          .min(1, "limit must be from 1 to 20")
+          .max(20, "limit must be from 1 to 20")
+          .optional()
+          .describe("Top rows for by = product or customer, 1 to 20. Defaults to 5. Not for month."),
+      }),
+      outputSchema: z.object({
+        by: z.enum(SUMMARY_BY),
+        rows: z.array(rowSchema),
+        totals: z.object({ orders: z.number().int(), revenue: z.number() }),
+      }),
+      annotations: READ_ONLY,
+    },
+    async ({ by, from, to, limit }, ctx) => {
+      const { orgId } = requireIdentity(ctx);
+      const rangeError = badRange(from, to);
+      if (rangeError) return toolError(rangeError);
+      if (by === "month" && limit !== undefined) {
+        return toolError("limit is only for by = product or customer. Call again without limit to get every month.");
+      }
+
+      let summary;
+      try {
+        summary = await salesSummary(orgId, by, { from, to }, limit ?? 5);
+      } catch (error) {
+        return databaseError("get_sales_summary", error);
+      }
+      const text =
+        summary.totals.orders === 0
+          ? `get_sales_summary by ${by}: no sales in this range for your company.`
+          : `get_sales_summary by ${by}: ${summary.totals.orders} order(s), revenue ${summary.totals.revenue}. ${USER_DATA_NOTE} ` +
+            JSON.stringify(summary.rows);
+      return { content: [{ type: "text", text }], structuredContent: { by, ...summary } };
     },
   );
 }

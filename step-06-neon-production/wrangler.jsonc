@@ -45,7 +45,7 @@
 	"hyperdrive": [
 		{
 			"binding": "HYPERDRIVE",
-			"id": "REPLACE-WITH-HYPERDRIVE-ID-FROM-DASHBOARD"
+			"id": "f168e0165fef48a4af5ffa5e65dcb4fb"
 		}
 	],
 	// Better Auth's database (users, sessions, OAuth clients, companies, members).
