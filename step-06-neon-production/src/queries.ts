@@ -172,6 +172,42 @@ export const QUERIES = {
     GROUP BY p.order_id, p.order_number, p.order_date, p.customer, p.city
     ORDER BY p.order_date DESC, p.order_id DESC`,
 
+  // --- create_order (one transaction, src/orders.ts) ------------------------
+  // Params: $1 org. Two orders for the same company wait for each other here,
+  // so they can't both take the same next order number. The lock ends with
+  // the transaction. (60606 is this app's lock class; hashtext picks the company.)
+  lockCompanyOrders: "SELECT pg_advisory_xact_lock(60606, hashtext($1))",
+
+  // Params: $1 org, $2 year (YYYY). The next free number in SO-<year>-<NNNN>.
+  nextOrderNumber: `
+    SELECT 'SO-' || $2::text || '-' ||
+           lpad((coalesce(max(substring(order_number FROM '^SO-[0-9]{4}-([0-9]+)$')::int), 0) + 1)::text, 4, '0')
+             AS order_number
+    FROM public.orders
+    WHERE org_id = $1 AND order_number LIKE 'SO-' || $2::text || '-%'`,
+
+  // Params: $1 org, $2 order_number, $3 order_date, $4 customer email.
+  // Inserts the header only if the email is one of THIS company's customers:
+  // no row comes back for an unknown email or another company's customer.
+  insertOrder: `
+    INSERT INTO public.orders (org_id, order_number, order_date, customer_id)
+    SELECT $1, $2, $3::date, c.customer_id
+    FROM public.customers c
+    WHERE c.org_id = $1 AND lower(c.email) = lower($4::text)
+    RETURNING order_id::text AS order_id,
+              (SELECT name FROM public.customers WHERE org_id = $1 AND lower(email) = lower($4::text)) AS customer`,
+
+  // Params: $1 org, $2 order_id, $3 line_no, $4 product name, $5 quantity.
+  // unit_price is COPIED from the product's current price at this moment
+  // (the step-05 design), never taken from the model. No row comes back for a
+  // product that isn't in THIS company's catalog.
+  insertOrderItem: `
+    INSERT INTO public.order_items (org_id, order_id, line_no, product_id, quantity, unit_price)
+    SELECT $1, $2::bigint, $3::int, p.product_id, $5::int, p.price
+    FROM public.products p
+    WHERE p.org_id = $1 AND p.name = $4::text
+    RETURNING unit_price::float8 AS unit_price, round(quantity * unit_price, 2)::float8 AS line_total`,
+
   // --- compare_designs -------------------------------------------------------
   // Params: $1 org (each).
   flatCustomerCities: `

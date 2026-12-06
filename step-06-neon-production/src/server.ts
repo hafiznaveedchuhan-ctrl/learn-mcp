@@ -2,6 +2,7 @@ import { McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { requireIdentity } from "./identity";
 import { listCompanyMembers, MAX_MEMBERS } from "./members";
+import { OrderInputError, createOrder, todayUtc } from "./orders";
 import {
   BUSINESS_QUESTIONS,
   COMPARISONS,
@@ -36,6 +37,7 @@ export function createServer(): McpServer {
   registerCompareDesigns(server);
   registerListOrders(server);
   registerGetSalesSummary(server);
+  registerCreateOrder(server);
   registerListCompanyMembers(server);
   return server;
 }
@@ -356,6 +358,95 @@ function registerGetSalesSummary(server: McpServer): void {
           : `get_sales_summary by ${by}: ${summary.totals.orders} order(s), revenue ${summary.totals.revenue}. ${USER_DATA_NOTE} ` +
             JSON.stringify(summary.rows);
       return { content: [{ type: "text", text }], structuredContent: { by, ...summary } };
+    },
+  );
+}
+
+const MAX_ORDER_LINES = 20;
+
+function registerCreateOrder(server: McpServer): void {
+  server.registerTool(
+    "create_order",
+    {
+      title: "Create a sales order",
+      description:
+        "Record a NEW order for one of the signed-in user's company customers. Give the customer's email and 1 to 20 " +
+        "lines, each an exact product name from the catalog and a whole quantity from 1 to 1000; each product once. " +
+        "The price is never an input: each line's unit price is copied from the product's current catalog price. " +
+        "order_date is optional (YYYY-MM-DD) and defaults to today's date in UTC; it may not be in the future (UTC). " +
+        "The server picks the order number (SO-<year>-<NNNN>). Each call creates a new order, so call it once per " +
+        "order the user asked for, and confirm the details with the user first. Returns the order number, lines and total.",
+      inputSchema: z.strictObject({
+        customer_email: z
+          .email("customer_email must be an email address, for example orders@karachifoods.example")
+          .max(254, "customer_email must be at most 254 characters")
+          .describe("The email of an existing customer of your company."),
+        order_date: dateSchema("Order date").optional(),
+        lines: z
+          .array(
+            z.strictObject({
+              product: z
+                .string()
+                .trim()
+                .min(1, "product must not be empty")
+                .max(100, "product must be at most 100 characters")
+                .describe("The exact catalog name of the product, for example 'Basmati Rice 5kg'."),
+              quantity: z
+                .number()
+                .int("quantity must be a whole number from 1 to 1000")
+                .min(1, "quantity must be from 1 to 1000")
+                .max(1000, "quantity must be from 1 to 1000")
+                .describe("How many units, 1 to 1000."),
+            }),
+          )
+          .min(1, "an order needs at least one line")
+          .max(MAX_ORDER_LINES, `an order can have at most ${MAX_ORDER_LINES} lines`)
+          .describe("The order lines: each product at most once."),
+      }),
+      outputSchema: z.object({
+        order_number: z.string(),
+        order_date: z.string(),
+        customer: z.string(),
+        lines: z.array(
+          z.object({ product: z.string(), quantity: z.number().int(), unit_price: z.number(), line_total: z.number() }),
+        ),
+        total: z.number(),
+      }),
+      // A write, but it only ADDS an order: nothing existing is changed or
+      // removed (destructive false). Calling it twice makes two orders
+      // (idempotent false). It touches only this server's database.
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    },
+    async ({ customer_email, order_date, lines }, ctx) => {
+      // The company comes ONLY from the verified token.
+      const { orgId } = requireIdentity(ctx);
+      const today = todayUtc();
+      const orderDate = order_date ?? today;
+      if (orderDate > today) {
+        return toolError(`order_date ${orderDate} is in the future (today is ${today} in UTC). Use today or an earlier date.`);
+      }
+      const seen = new Set<string>();
+      for (const line of lines) {
+        const key = line.product.toLowerCase();
+        if (seen.has(key)) {
+          return toolError(
+            `${asUserData(line.product)} appears more than once. Put each product on ONE line and add up the quantities.`,
+          );
+        }
+        seen.add(key);
+      }
+
+      let order;
+      try {
+        order = await createOrder(orgId, { customerEmail: customer_email, orderDate, lines });
+      } catch (error) {
+        if (error instanceof OrderInputError) return toolError(error.message);
+        return databaseError("create_order", error);
+      }
+      const text =
+        `create_order: created ${order.order_number} on ${order.order_date} for ${order.customer}, ` +
+        `${order.lines.length} line(s), total ${order.total}. ${USER_DATA_NOTE} ${JSON.stringify(order.lines)}`;
+      return { content: [{ type: "text", text }], structuredContent: { ...order } };
     },
   );
 }

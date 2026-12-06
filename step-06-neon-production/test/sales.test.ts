@@ -82,7 +82,7 @@ beforeAll(async () => {
 });
 
 describe("tools/list", () => {
-  it("lists exactly the six tools; all are read-only and take no SQL, company or user", async () => {
+  it("lists exactly the seven tools; all but create_order are read-only, and none takes SQL, a company or a user", async () => {
     const res = await mcpRequest<{
       tools: Array<{ name: string; annotations?: { readOnlyHint?: boolean }; inputSchema: { properties?: Record<string, unknown> } }>;
     }>(known.token, "tools/list", {});
@@ -90,6 +90,7 @@ describe("tools/list", () => {
     expect(tools.map((t) => t.name).sort()).toEqual([
       "answer_business_question",
       "compare_designs",
+      "create_order",
       "describe_schema",
       "get_sales_summary",
       "list_company_members",
@@ -97,7 +98,7 @@ describe("tools/list", () => {
     ]);
     const forbidden = ["sql", "query", "orgId", "org_id", "userId", "user_id", "companyId", "organizationId"];
     for (const tool of tools) {
-      expect(tool.annotations?.readOnlyHint, tool.name).toBe(true);
+      expect(tool.annotations?.readOnlyHint, tool.name).toBe(tool.name !== "create_order");
       expect(Object.keys(tool.inputSchema.properties ?? {}).filter((k) => forbidden.includes(k)), tool.name).toEqual([]);
     }
   });

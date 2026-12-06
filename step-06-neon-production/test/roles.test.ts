@@ -61,12 +61,13 @@ describe("the connector role (stockroom_connector)", () => {
     expect(who).toBe(CONNECTOR_ROLE);
   });
 
-  it("can read the tables the tools use, and can't write them yet (writes come in 0006)", async () => {
+  it("can read the tables the tools use, INSERT only orders and order_items (0006), and never UPDATE or DELETE", async () => {
     const { rows } = await withOwnerDb((c) =>
-      c.query<{ tbl: string; can_select: boolean; can_write: boolean }>(
+      c.query<{ tbl: string; can_select: boolean; can_insert: boolean; can_change: boolean }>(
         `SELECT t AS tbl,
                 has_table_privilege($1, t, 'SELECT') AS can_select,
-                has_table_privilege($1, t, 'INSERT, UPDATE, DELETE') AS can_write
+                has_table_privilege($1, t, 'INSERT') AS can_insert,
+                has_table_privilege($1, t, 'UPDATE, DELETE') AS can_change
          FROM unnest($2::text[]) AS t`,
         [
           CONNECTOR_ROLE,
@@ -74,10 +75,27 @@ describe("the connector role (stockroom_connector)", () => {
         ],
       ),
     );
+    expect(rows).toHaveLength(6);
     for (const row of rows) {
       expect(row.can_select, row.tbl).toBe(true);
-      expect(row.can_write, row.tbl).toBe(false);
+      expect(row.can_insert, row.tbl).toBe(row.tbl === "public.orders" || row.tbl === "public.order_items");
+      expect(row.can_change, row.tbl).toBe(false);
     }
+  });
+
+  it("holds no privilege on any sequence (identity columns don't need one)", async () => {
+    const { rows } = await withOwnerDb((c) =>
+      c.query<{ seq: string }>(
+        `SELECT n.nspname || '.' || s.relname AS seq
+         FROM pg_class s JOIN pg_namespace n ON n.oid = s.relnamespace
+         WHERE n.nspname IN ('public', 'staging')
+           -- CASE fixes the order: Postgres may otherwise call the function on
+           -- a non-sequence row before applying relkind = 'S', and fail.
+           AND CASE WHEN s.relkind = 'S' THEN has_sequence_privilege($1, s.oid, 'USAGE, SELECT, UPDATE') ELSE false END`,
+        [CONNECTOR_ROLE],
+      ),
+    );
+    expect(rows).toEqual([]);
   });
 
   it("has no privilege at all on the teaching tables or schema_migrations", async () => {
