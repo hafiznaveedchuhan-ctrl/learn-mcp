@@ -1,0 +1,387 @@
+STEP 07, PHASE G PLAN: deploy and test (README prompt 8)
+========================================================
+Status: PLAN ONLY. Nothing is written or run until the learner says "haan".
+Baseline: npm test is green at 192/192 (21 files, 2026-12-06).
+Scope: only step-07-multi-tenancy/.
+
+Claude never runs:
+- git writes, wrangler deploy, secret put;
+- hyperdrive, kv or d1 create;
+- anything with --remote;
+- neonctl or the Neon MCP.
+The learner runs all of those in PowerShell. Wrangler is always
+`node .\node_modules\wrangler\bin\wrangler.js ...`. No connection string,
+password or secret appears in any command, file or output below.
+
+Placeholders used below (the learner fills them in; none of them is a secret):
+  <URL>             https://learn-mcp-step-07.hafiznaveedchuhan.workers.dev
+  <KARACHI_ORG_ID>  Rosa's company id (read in G-8)
+  <LAHORE_ORG_ID>   Ben's company id (read in G-8)
+  Emails are fictional, .example addresses:
+    rosa@karachi-traders.example   (Rosa, admin of Karachi Traders)
+    ben@lahore-supplies.example    (Ben, admin of Lahore Supplies)
+    zara@stockroom-demo.example    (Zara, a member of BOTH companies)
+  Passwords: you choose them on the sign-in page; they never go in a
+  command or a file.
+
+===============================================================================
+PART 1: LOCAL CODE (Claude writes it after "haan")
+===============================================================================
+The gap (HANDOFF section 4): scripts/seed-company.ts connects only to the
+database in DATABASE_URL (neondb), so Lahore Supplies, an enterprise company,
+can't be seeded into stockroom_enterprise.
+
+Note: the demo company's rows come from migration 0001 (and later), which
+migrate-all applies to EVERY tenant database. So stockroom_enterprise has the
+demo data to copy from as soon as it is migrated (G-1).
+
+Changes (src/ is NOT touched):
+1. scripts/seed.ts: two small exported helpers.
+   - seedDatabaseFor(tier):
+     - looks up the ONE entry in TENANT_DATABASES (src/tenant-databases.ts,
+       the same registry the router, migrate-all and set-tier use) for that tier;
+     - returns { binding, database };
+     - "shared" gives HYPERDRIVE / neondb; "enterprise" gives
+       HYPERDRIVE_ENTERPRISE / stockroom_enterprise;
+     - anything else (a typo, a binding name, the wrong case) throws with a
+       usage message.
+   - companyRowCount(client, orgId): in a transaction that is always rolled
+     back, with app.tenant_id set to orgId, counts that company's rows in
+     public.orders + staging.flat_sales. Used by the guard below.
+2. scripts/seed-company.ts: new usage, with the TIER REQUIRED (no default, so
+   an enterprise company can never land in neondb by forgetting it):
+     npm run db:seed:step-07 -- <orgId> <shared|enterprise>
+     npm run db:seed:dev     -- <orgId> <shared|enterprise>
+   - Resolves the database with seedDatabaseFor, then builds the URL with
+     databaseUrlFor(DATABASE_URL, database) (the same way migrate-all does).
+   - BELT AND BRACES: the server must report current_database() == the
+     expected name, or the script stops.
+   - GUARD: before seeding, it checks every OTHER tenant database on the same
+     branch. If this company already has rows there, it stops ("this company
+     already has data in <db>: its tier and its data would disagree"). So a
+     company's data can never end up split across two databases.
+   - It prints: "Seeding <target> / <database> (binding <binding>)". Remember:
+     the company's tier in D1 must already say <tier> (G-9). Then it prints the
+     row-count table. It never prints the URL; a connection error is reported
+     by its SQLSTATE code only.
+   - package.json is unchanged (the tier is a normal argument after "--").
+3. test/seed-target.test.ts (new, 3 tests):
+   S1 seedDatabaseFor:
+      - shared gives HYPERDRIVE/neondb, enterprise gives
+        HYPERDRIVE_ENTERPRISE/stockroom_enterprise, both equal to the registry;
+      - "Enterprise", "", "HYPERDRIVE" and "dedicated" all throw.
+   S2 seedCompany into the ENTERPRISE test database (withDb(...,
+      "HYPERDRIVE_ENTERPRISE"), the connector) for a fresh company:
+      - current_database() = stockroom_test_enterprise;
+      - orders inserted > 0;
+      - the owner's counts for that company in EVERY org_id table of
+        stockroom_test are 0;
+      - a second run inserts 0.
+   S3 companyRowCount: 0 for a fresh company; > 0 after seeding; still 0 for
+      the same company in the OTHER database (what the guard relies on).
+4. Docs: the comments at the top of seed-company.ts give the new usage;
+   PROGRESS.md / HANDOFF.md record that the gap is closed.
+
+Commands Claude runs after "haan", one at a time, each with your approval:
+  G1a  npm run typecheck
+  G1b  npm test -- test/seed-target.test.ts test/normalized.test.ts
+       (the related tests only: the new file plus the existing seedCompany
+       tests; expected 3 new tests passing alongside normalized.test.ts's).
+       The full suite (expected 195) is not run unless you ask.
+
+===============================================================================
+PART 2: COMMANDS FOR YOU (you run every one, in PowerShell, from
+         step-07-multi-tenancy). One command per line.
+===============================================================================
+G-1  Migrate the LIVE branch step-07 (neondb + stockroom_enterprise):
+       npm run db:migrate-all:step-07
+     EXPECTED:
+     - "Target: step-07 / neondb (binding HYPERDRIVE)", then 0008 applied
+       (0001–0007 already ran: the branch came from step-06).
+     - "Target: step-07 / stockroom_enterprise (binding HYPERDRIVE_ENTERPRISE)",
+       then 0001–0008 applied if this is its first migration.
+     - Last line: "All tenant databases on step-07 are up to date: neondb,
+       stockroom_enterprise."
+     IF IT FAILS: it names the database and a SQLSTATE; send me that line.
+
+G-2  D1 auth migrations on the deployed D1:
+       node .\node_modules\wrangler\bin\wrangler.js d1 migrations apply learn-mcp-step-07-auth --remote
+     EXPECTED:
+     - it lists 0001_better_auth.sql, 0002_rate_limit.sql and
+       0003_tenants.sql and asks to proceed: answer yes;
+     - each shows ✅.
+
+G-3  The settings cache (KV):
+       node .\node_modules\wrangler\bin\wrangler.js kv namespace create learn-mcp-step-07-settings
+     EXPECTED:
+     - a success line and an "id" (32 hex characters);
+     - if it asks to add the binding to your config for you, answer NO, so
+       the binding name stays SETTINGS_CACHE.
+     PASTE: wrangler.jsonc, kv_namespaces, replace
+            "REPLACE_WITH_STEP_07_SETTINGS_KV_ID" with that id.
+
+G-4  Two Hyperdrive configs, query caching OFF. The connection string goes
+     into $conn straight from the git-ignored file and is never typed or
+     printed:
+       $conn = ((Get-Content .env.connector-step-07 | Where-Object { $_ -like 'CONNECTOR_DATABASE_URL=*' }) -replace '^CONNECTOR_DATABASE_URL=', '').Trim().Trim('"')
+       node .\node_modules\wrangler\bin\wrangler.js hyperdrive create learn-mcp-step-07 --connection-string="$conn" --caching-disabled
+       $conn = ((Get-Content .env.connector-step-07 | Where-Object { $_ -like 'CONNECTOR_DATABASE_URL_ENTERPRISE=*' }) -replace '^CONNECTOR_DATABASE_URL_ENTERPRISE=', '').Trim().Trim('"')
+       node .\node_modules\wrangler\bin\wrangler.js hyperdrive create learn-mcp-step-07-enterprise --connection-string="$conn" --caching-disabled
+       Remove-Variable conn
+     (The first filter matches ONLY the shared line: the enterprise line has
+     "_ENTERPRISE" before the "=".)
+     EXPECTED, each create:
+     - a success message with the new config's id (32 hex characters);
+     - caching shown as disabled.
+     If it asks to add the binding to your config, answer NO.
+     PASTE: wrangler.jsonc, hyperdrive:
+       - the 1st id replaces "REPLACE_WITH_STEP_07_HYPERDRIVE_ID" (binding HYPERDRIVE);
+       - the 2nd id replaces "REPLACE_WITH_STEP_07_ENTERPRISE_HYPERDRIVE_ID"
+         (binding HYPERDRIVE_ENTERPRISE).
+     Do not mix them up: that would send each tier to the other database.
+     Then tell me "ids pasted", and I re-read wrangler.jsonc to check that no
+     placeholder is left.
+
+G-5  A FRESH production secret, different from your local .dev.vars,
+     generated with the system's cryptographic random generator and piped
+     straight in (never shown):
+       $b = New-Object byte[] 32
+       [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+       [Convert]::ToBase64String($b) | node .\node_modules\wrangler\bin\wrangler.js secret put BETTER_AUTH_SECRET
+       Remove-Variable b
+     EXPECTED: "✨ Success! Uploaded secret BETTER_AUTH_SECRET".
+     - If the Worker doesn't exist yet, wrangler may offer to create it: answer
+       yes. Or run G-6 first; the deploy then fails to sign in until the
+       secret exists, so run G-5 again and then deploy again.
+
+G-6  Typecheck, then deploy:
+       npm run typecheck
+       node .\node_modules\wrangler\bin\wrangler.js deploy
+     EXPECTED:
+     - typecheck: "Types written to worker-configuration.d.ts", no errors;
+     - deploy: the bindings listed:
+       - AUTH_DB (learn-mcp-step-07-auth);
+       - SETTINGS_CACHE;
+       - HYPERDRIVE and HYPERDRIVE_ENTERPRISE (two different ids);
+       - the var BETTER_AUTH_URL;
+     - then "Deployed learn-mcp-step-07" and <URL>.
+     A placeholder still in wrangler.jsonc makes the deploy FAIL (on purpose).
+
+G-7  The 401 check (no token):
+       curl.exe -i -X POST <URL>/mcp
+     EXPECTED: "HTTP/1.1 401" and a WWW-Authenticate header with
+       resource_metadata="<URL>/.well-known/oauth-protected-resource/mcp".
+
+G-8  Sign up Rosa and Ben, then name their companies.
+     a. In claude.ai: Settings → Connectors → add a custom connector with
+        <URL>/mcp. In the sign-in window, choose "Create account": name Rosa,
+        email rosa@karachi-traders.example.
+        - She gets her own company, "Rosa's company", and is its admin.
+        - Finish consent.
+        - DON'T run any tools yet.
+     b. Clear this site's cookies for <URL>'s host in your browser (site
+        settings → delete data), so the next sign-in is a new person. Then
+        sign up Ben the same way in ChatGPT (Settings → Plugins / custom MCP
+        server → <URL>/mcp), as ben@lahore-supplies.example.
+        - DON'T run any tools as Ben until G-10 is done.
+     c. Read the ids:
+       node .\node_modules\wrangler\bin\wrangler.js d1 execute learn-mcp-step-07-auth --remote --command "SELECT o.id, o.name, u.email, m.role FROM organization o JOIN member m ON m.organizationId = o.id JOIN user u ON u.id = m.userId ORDER BY u.email"
+     EXPECTED: 2 rows:
+       - Ben, "Ben's company", admin;
+       - Rosa, "Rosa's company", admin.
+       Note the two ids: Ben's is <LAHORE_ORG_ID>, Rosa's is <KARACHI_ORG_ID>.
+     d. Name the companies (display names only: ids, tokens and data don't
+        change):
+       node .\node_modules\wrangler\bin\wrangler.js d1 execute learn-mcp-step-07-auth --remote --command "UPDATE organization SET name = 'Karachi Traders' WHERE id = '<KARACHI_ORG_ID>'; UPDATE organization SET name = 'Lahore Supplies' WHERE id = '<LAHORE_ORG_ID>'; SELECT id, name FROM organization"
+     EXPECTED: "2 changes", then the two names.
+
+G-9  Tier and verified emails. Both are remote D1 changes.
+     a. Lahore Supplies -> enterprise. The script prints the exact command
+        (it runs nothing itself):
+          node scripts/set-tier.ts <LAHORE_ORG_ID> enterprise --remote
+        It prints this command; run it:
+          node .\node_modules\wrangler\bin\wrangler.js d1 execute learn-mcp-step-07-auth --remote --command "UPDATE tenant SET tier = 'enterprise', databaseBinding = 'HYPERDRIVE_ENTERPRISE' WHERE organizationId = '<LAHORE_ORG_ID>'; SELECT organizationId, tier, databaseBinding FROM tenant WHERE organizationId = '<LAHORE_ORG_ID>';"
+        EXPECTED: 1 row: <LAHORE_ORG_ID> | enterprise | HYPERDRIVE_ENTERPRISE.
+        WHY:
+        - Every new company starts on the shared tier (afterCreateOrganization
+          adds its tenant row as shared). Only an operator can move one; no
+          tool can.
+        - The router reads this row on EVERY request and opens only the
+          binding listed for that tier.
+        - It must happen BEFORE any data: changing the tier doesn't move rows,
+          so a company moved later would lose sight of rows already in neondb.
+          That is why Ben runs no tools before this step.
+     b. Verified emails:
+          node .\node_modules\wrangler\bin\wrangler.js d1 execute learn-mcp-step-07-auth --remote --command "UPDATE user SET emailVerified = 1 WHERE email IN ('rosa@karachi-traders.example', 'ben@lahore-supplies.example'); SELECT email, emailVerified FROM user"
+        EXPECTED: "2 changes"; both rows show emailVerified 1.
+        WHY:
+        - requireEmailVerificationOnInvitation: true (Phase E): Better Auth
+          accepts an invitation only for a signed-in user whose email matches
+          it AND is verified.
+        - This server sends no email and sign-up doesn't verify, so nobody is
+          verified until an operator says so.
+        - Honest note: Rosa and Ben don't need it to use their OWN companies.
+          They need it only if they accept an invitation (for example the
+          reverse demo, or being invited to the other company). The person
+          who REALLY needs it is Zara (G-11), who is marked there.
+        - In a real deployment this would be a verification email or SSO
+          (TENANCY.md, the verified-email limit).
+
+G-10 Seed both companies, each into ITS OWN database (needs Part 1). The tier
+     argument must match what D1 says (G-9a):
+       npm run db:seed:step-07 -- <KARACHI_ORG_ID> shared
+       npm run db:seed:step-07 -- <LAHORE_ORG_ID> enterprise
+     EXPECTED:
+     - 1st: "Seeding step-07 / neondb (binding HYPERDRIVE)", then a table with
+       orders 100 and the other tables > 0 (the demo data, as in step 06).
+     - 2nd: "Seeding step-07 / stockroom_enterprise (binding
+       HYPERDRIVE_ENTERPRISE)", the same counts.
+     - Running either again gives all zeros ("Nothing new").
+     - If you swap the tiers by mistake, the guard refuses the second run when
+       the company already has rows in the other database.
+
+G-11 Zara: one user in BOTH companies (for the company-picker test).
+     a. Clear the site's cookies again. In a private window, open <URL>/sign-in
+        and use "Create account" as zara@stockroom-demo.example. (Or sign up
+        while connecting in Claude, as in G-8.) She gets her own company,
+        "Zara's company".
+     b. Mark her verified (she will accept two invitations):
+          node .\node_modules\wrangler\bin\wrangler.js d1 execute learn-mcp-step-07-auth --remote --command "UPDATE user SET emailVerified = 1 WHERE email = 'zara@stockroom-demo.example'; SELECT email, emailVerified FROM user WHERE email = 'zara@stockroom-demo.example'"
+        EXPECTED: 1 change, emailVerified 1.
+     c. As Rosa (Claude, connected to Karachi Traders), ask: "Invite
+        zara@stockroom-demo.example to my company as a member."
+        EXPECTED: invite_member returns an accept_url
+        (<URL>/accept-invitation?id=...).
+        As Ben (ChatGPT, Lahore Supplies), the same request gives a second
+        accept_url.
+     d. In Zara's private window (signed in as Zara), open each accept_url and
+        press Accept. EXPECTED, each time: "You joined the company. Now
+        reconnect the app...".
+     e. Check:
+          node .\node_modules\wrangler\bin\wrangler.js d1 execute learn-mcp-step-07-auth --remote --command "SELECT o.name, m.role FROM member m JOIN organization o ON o.id = m.organizationId JOIN user u ON u.id = m.userId WHERE u.email = 'zara@stockroom-demo.example' ORDER BY o.name"
+        EXPECTED: 3 rows:
+        - Karachi Traders | member
+        - Lahore Supplies | member
+        - Zara's company  | admin
+
+===============================================================================
+PART 3: LIVE TEST SCRIPT (Claude first, then ChatGPT; the same in both)
+===============================================================================
+Why the data looks different:
+- Both companies were seeded from the same demo data, so their order lists
+  look alike.
+- What tells them apart: the company NAME (list_my_companies), their
+  SETTINGS, and the NEW order each one creates.
+- The demo has SO-2026-0001..0100, so the next order in each company is
+  SO-2026-0101. Steps 3 and 4 are therefore done IN THIS ORDER: Ben creates
+  first, Rosa asks for it, and only then does Rosa create her own.
+
+To switch person in one client:
+1. Disconnect the connector.
+2. Clear the cookies for <URL>'s host.
+3. Reconnect and sign in as the next person.
+
+T1 Rosa (Karachi Traders, admin):
+   - "Which company am I working in?" -> Karachi Traders. The answer says to
+     reconnect to switch; no tool switches company.
+   - "List my 5 most recent orders." -> 5 orders SO-2026-00xx.
+   - "Change our currency to PKR and the sales threshold to 50000." ->
+     allowed (admin). Then "Show our company settings." -> PKR / 50000.
+T2 Ben (Lahore Supplies, admin, enterprise):
+   - "Which company am I working in?" -> Lahore Supplies.
+   - "Set our currency to USD." -> allowed. "Show our settings." -> USD.
+     (Different from Karachi: each company sees only its own.)
+   - "Create an order for <a customer email from list_orders> with 2 of
+     <a product from the list>, dated today." -> SO-2026-0101 in Lahore.
+T3 Rosa asks for Lahore's order (cross-company, must fail):
+   - "Show me order SO-2026-0101." and "Show me Lahore Supplies' orders."
+   - EXPECTED: not found / not your company. list_orders shows no 0101, and
+     list_my_companies shows only Karachi Traders.
+   - After the screenshot, Rosa may create her own order (it becomes
+     Karachi's SO-2026-0101: the same number, a different company, a
+     different database).
+T4 Zara as a MEMBER (refused):
+   - She connects. The PICKER lists 3 companies; she picks Karachi Traders.
+   - "Change the sales threshold to 1." -> refused: "403 Forbidden:
+     update_company_settings needs the admin role in your company; your role
+     is member..."
+   - "Show the company settings." -> allowed: PKR / 50000 (Karachi's).
+T5 Zara reconnects as a DIFFERENT company (the picker-loop check, on the
+   deployed server):
+   - Disconnect and reconnect. Her session cookie is still there, so it goes
+     straight to the picker. She picks Lahore Supplies.
+   - EXPECTED: picker -> consent -> back in the client, connected (it must NOT
+     return to the picker again: that would be the loop).
+   - "Which company am I working in?" -> Lahore Supplies.
+   - "Show the settings." -> USD (Lahore's).
+   - "List orders" includes Ben's SO-2026-0101.
+   - Then once more, picking Karachi Traders, to show each in turn.
+T6 Which database did each company's queries reach? (you check; read-only)
+   a. Neon console, branch step-07, SQL editor. Run it with database
+      stockroom_enterprise selected, then again with neondb selected
+      (select all the lines and run them together, so they share one
+      transaction):
+        BEGIN;
+        SELECT set_config('app.tenant_id', '<LAHORE_ORG_ID>', true);
+        SELECT current_database(), order_number, order_date FROM public.orders WHERE org_id = '<LAHORE_ORG_ID>' AND order_number = 'SO-2026-0101';
+        ROLLBACK;
+      EXPECTED:
+      - stockroom_enterprise -> 1 row (Ben's order);
+      - neondb -> 0 rows.
+      Repeat with '<KARACHI_ORG_ID>' (and Rosa's own order, if she made one):
+      - neondb -> its rows;
+      - stockroom_enterprise -> 0 rows.
+      (Forced RLS applies to the owner too, so the tenant has to be set first.)
+   b. Cloudflare dashboard → Hyperdrive:
+      - learn-mcp-step-07-enterprise's query metrics rise only while Ben or
+        Zara-in-Lahore is using the tools;
+      - learn-mcp-step-07's rise for Karachi.
+      This is a second, independent signal.
+   (If you prefer a script instead of the console, I can plan a read-only
+   scripts/where-rows.ts later. It is NOT in this phase.)
+
+Screenshots (crop out emails you don't want shown, tokens and ids):
+- claude.png (one image, stacked):
+  1. Rosa: "Which company" -> Karachi Traders + her orders;
+  2. Ben: Lahore Supplies + USD settings + SO-2026-0101 created;
+  3. Rosa: asking for SO-2026-0101 -> refused / not found.
+- chatgpt.png: the same three panels in ChatGPT.
+- Extra files (allowed by the checklist):
+  - claude-member-refused.png (Zara's 403, T4);
+  - claude-picker.png (the 3-company picker and Zara connected to Lahore
+    after it, T5);
+  - the same two for ChatGPT if you want them;
+  - neon-location.png (T6a, both databases side by side).
+
+===============================================================================
+PART 4: NOTES.md OUTLINE (headings only; you write every answer)
+===============================================================================
+  line 1:  <URL>/mcp
+  # Step 07 notes: multi-tenancy
+  ## What step 7 adds              (your words)
+  ## Live check                    (what you saw in T1–T6: real numbers only)
+  ## Four questions
+     1. **What does this step do?**
+     2. **One design decision and why.**
+     3. **One thing Claude proposed that I changed.**
+     4. **Where the company comes from, and which test proves isolation.**
+  Practice: 1 _, 2 _, 3 _, 4 _, 5 _, 6 _, 7 _, 8 _, 9 _, 10 _   (your answers
+           before opening the key)
+  ## Reflection                    (last section, three lines)
+     - **Learned:**
+     - **Hard:**
+     - **Next on my own:**
+I don't create NOTES.md unless you ask; if you do, it gets only these
+headings, with empty answers.
+
+===============================================================================
+ORDER AND STOP
+===============================================================================
+After "haan":
+1. Part 1 (code), then G1a typecheck, then G1b related tests. Each with
+   approval.
+2. Report and STOP.
+3. You run G-1 .. G-11 yourself, and tell me when the ids are pasted (I check
+   wrangler.jsonc for placeholders only).
+4. Then Part 3 in the clients.
+I never commit, push, deploy or run a remote command.

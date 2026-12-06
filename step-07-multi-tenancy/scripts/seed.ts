@@ -1,3 +1,4 @@
+import { TENANT_DATABASES, type TenantBinding } from "../src/tenant-databases.ts";
 import type { Queryable } from "./migrations.ts";
 
 /**
@@ -40,6 +41,45 @@ export function assertSeedTarget(orgId: string): void {
   if (orgId === DEMO_ORG_ID) throw new Error("The target must be YOUR company id, not demo-company.");
   if (!ORG_ID_SHAPE.test(orgId)) {
     throw new Error("That does not look like a company id (8 to 64 letters, digits, - or _). See NOTES.md for how to find yours.");
+  }
+}
+
+/**
+ * Step 07, Phase G: WHERE a company's sample data goes. A company's rows must
+ * live in the database its tier routes to, so the seed picks the database
+ * from the SAME registry the router, migrate-all and set-tier use
+ * (src/tenant-databases.ts). Only the exact words "shared" and "enterprise"
+ * are accepted, and there is no default: forgetting the tier can never send
+ * an enterprise company's data to the shared database.
+ */
+export function seedDatabaseFor(tier: string): { binding: TenantBinding; database: string } {
+  const matches = (Object.keys(TENANT_DATABASES) as TenantBinding[]).filter((b) => TENANT_DATABASES[b].tier === tier);
+  if (matches.length !== 1) {
+    throw new Error(`The tier must be "shared" or "enterprise" (as in the company's tenant row in D1), not "${tier}".`);
+  }
+  const binding = matches[0]!;
+  return { binding, database: TENANT_DATABASES[binding].database };
+}
+
+/**
+ * How many rows `orgId` has in this database (orders + flat_sales), read with
+ * the company set, inside a transaction that is always rolled back. The seed
+ * script uses it to refuse a company that already has data in ANOTHER tenant
+ * database, so one company's data is never split across two.
+ */
+export async function companyRowCount(client: Queryable, orgId: string): Promise<number> {
+  assertSeedTarget(orgId);
+  await client.query("BEGIN");
+  try {
+    await setTenant(client, orgId);
+    const { rows } = await client.query<{ n: string }>(
+      `SELECT (SELECT count(*) FROM public.orders WHERE org_id = $1)
+            + (SELECT count(*) FROM staging.flat_sales WHERE org_id = $1) AS n`,
+      [orgId],
+    );
+    return Number(rows[0]?.n ?? 0);
+  } finally {
+    await client.query("ROLLBACK");
   }
 }
 
