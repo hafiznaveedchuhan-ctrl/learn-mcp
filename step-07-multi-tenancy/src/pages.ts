@@ -4,6 +4,7 @@
  *   /sign-in         loginPage: sign in, or create an account (email + password)
  *   /select-company  postLogin page: pick the company this connection acts for
  *   /consent         consentPage: allow or deny the AI app
+ *   /accept-invitation  (step 07, Phase E) accept an invitation from invite_member
  *
  * Plain HTML + fetch, no framework. The pages are static: nothing from the URL
  * is put into the HTML on the server. The browser script shows query values with
@@ -168,9 +169,65 @@ function consentPage(): Response {
   );
 }
 
+/**
+ * Step 07, Phase E: where an invited person accepts (invite_member returns
+ * /accept-invitation?id=<invitation id>). The page only calls Better Auth's own
+ * endpoint with the person's session; Better Auth decides:
+ *   - signed in, and the session email equals the invitation's email;
+ *   - that email is VERIFIED (requireEmailVerificationOnInvitation in src/auth.ts);
+ *   - the invitation is still pending and not expired, and it works once;
+ *   - the person joins only the invitation's own company.
+ * Not signed in? The page shows a sign-in form, then tries again.
+ */
+function acceptInvitationPage(): Response {
+  return page(
+    "Accept invitation",
+    `<h1>Join a company on Stockroom</h1>
+<p class="muted">You were invited to a company. Sign in with the email the invitation was sent to (it must be verified), then accept.</p>
+<button id="accept">Accept invitation</button>
+<form id="signin" hidden>
+  <h1 style="margin-top:2rem">Sign in first</h1>
+  <label>Email <input name="email" type="email" required autocomplete="email"></label>
+  <label>Password <input name="password" type="password" required minlength="8" autocomplete="current-password"></label>
+  <button type="submit">Sign in and accept</button>
+</form>
+<p id="done" hidden></p>`,
+    `
+  const invitationId = new URLSearchParams(location.search).get("id");
+  async function accept() {
+    document.getElementById("error").textContent = "";
+    if (!invitationId) { document.getElementById("error").textContent = "This link has no invitation id."; return; }
+    const res = await fetch("/api/auth/organization/accept-invitation", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify({ invitationId }),
+    });
+    if (res.status === 401) { document.getElementById("signin").hidden = false; return; }
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.message || ("HTTP " + res.status));
+    document.getElementById("accept").hidden = true;
+    document.getElementById("signin").hidden = true;
+    const done = document.getElementById("done");
+    done.textContent = "You joined the company. Now reconnect the app (Claude or ChatGPT) and pick this company.";
+    done.hidden = false;
+  }
+  document.getElementById("accept").addEventListener("click", () => accept().catch(showError));
+  document.getElementById("signin").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    try {
+      await post("/api/auth/sign-in/email", Object.fromEntries(new FormData(ev.target)));
+      await accept();
+    } catch (e) { showError(e); }
+  });`,
+  );
+}
+
 /** Returns the page for a path, or undefined if the path is not one of ours. */
 export function renderPage(pathname: string): Response | undefined {
   switch (pathname) {
+    case "/accept-invitation":
+      return acceptInvitationPage();
     case "/sign-in":
       return signInPage();
     case "/select-company":

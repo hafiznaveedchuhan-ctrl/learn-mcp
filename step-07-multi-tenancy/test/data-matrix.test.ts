@@ -165,6 +165,7 @@ describe("data matrix: the database (as the connector, acting as company A)", ()
   it("covers every table with org_id, and each has row-level security ENABLED and FORCED", () => {
     expect(tables.map((t) => t.table)).toEqual([
       "public.categories",
+      "public.company_settings", // step 07, Phase E (0008)
       "public.customers",
       "public.order_items",
       "public.orders",
@@ -203,16 +204,17 @@ describe("data matrix: the database (as the connector, acting as company A)", ()
     });
     expect(leaks).toEqual([]);
     expect(control).toEqual([]);
-    // The control covers the six tables the tools read.
+    // The control covers the seven tables the tools read.
     expect(readable()).toEqual([
       "public.categories",
+      "public.company_settings",
       "public.customers",
       "public.order_items",
       "public.orders",
       "public.products",
       "staging.flat_sales",
     ]);
-    // 9 tables x 4 checks, each in its own savepoint: many round trips from this
+    // 10 tables x 4 checks (9 until step 07 Phase E), each in its own savepoint: many round trips from this
     // machine to Neon (measured: 41 s in one run, over 60 s in a slower one).
   }, 120_000);
 
@@ -256,6 +258,9 @@ describe("data matrix: every tool, called with company A's token", () => {
       ["list_orders", { product: "Rice" }],
       ...["month", "product", "customer"].map((by): [string, Record<string, unknown>] => ["get_sales_summary", { by }]),
       ["list_company_members", {}],
+      // Step 07, Phase E: the read tools for the company's settings and companies.
+      ["get_company_settings", {}],
+      ["list_my_companies", {}],
     ];
     const results: ToolResult[] = [];
     for (const [tool, args] of calls) {

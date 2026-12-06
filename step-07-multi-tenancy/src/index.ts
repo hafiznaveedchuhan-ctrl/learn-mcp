@@ -1,7 +1,8 @@
 import { createMcpHandler } from "agents/mcp/server";
 import { createServer } from "./server";
 import { requireMcpAuth } from "@better-auth/mcp";
-import { AUTH_BASE_PATH, createAuth, mcpResourceUrl, type Auth, type AuthEnv } from "./auth";
+import { AUTH_BASE_PATH, mcpResourceUrl } from "./auth";
+import { getAuth } from "./auth-instance";
 import { isAccessTokenJwt, notAnAccessToken, toAuthInfo } from "./identity";
 import { newRequestId, resolveTenant } from "./tenant";
 import { renderPage } from "./pages";
@@ -10,15 +11,10 @@ import { renderPage } from "./pages";
 // state: on every request it calls the factory to build a fresh McpServer.
 const handler = createMcpHandler(() => createServer(), { route: "/mcp" });
 
-// The Better Auth instance and the /mcp guard are configuration plus bindings,
-// not user data, so one per isolate is safe: every request still reads D1.
-let auth: Auth | undefined;
+// The /mcp guard is configuration plus bindings, not user data, so one per
+// isolate is safe: every request still reads D1. The Better Auth instance
+// lives in src/auth-instance.ts (Phase E), so tools can share it.
 let protectedMcp: ((request: Request) => Promise<Response>) | undefined;
-
-function getAuth(env: Env): Auth {
-  if (!auth) auth = createAuth(readAuthEnv(env));
-  return auth;
-}
 
 /**
  * /mcp behind the token check. requireMcpAuth (from @better-auth/mcp) verifies
@@ -56,15 +52,6 @@ function getProtectedMcp(env: Env): (request: Request) => Promise<Response> {
   return protectedMcp;
 }
 
-// BETTER_AUTH_SECRET is a secret (.dev.vars locally, `wrangler secret put` when
-// deployed), so it is not in the generated Env type. Fail with a clear message
-// instead of signing anything with an empty secret.
-function readAuthEnv(env: Env): AuthEnv {
-  const secret = (env as Env & { BETTER_AUTH_SECRET?: string }).BETTER_AUTH_SECRET;
-  if (!secret) throw new Error("BETTER_AUTH_SECRET is not set. Add it to .dev.vars locally, or with `wrangler secret put` when deployed.");
-  return { AUTH_DB: env.AUTH_DB, BETTER_AUTH_SECRET: secret, BETTER_AUTH_URL: env.BETTER_AUTH_URL };
-}
-
 export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
@@ -78,7 +65,8 @@ export default {
       return getAuth(env).handler(request);
     }
 
-    // The sign-in, company and consent pages the OAuth flow redirects to.
+    // The sign-in, company and consent pages the OAuth flow redirects to, and
+    // (Phase E) the page where an invited person accepts an invitation.
     const pageResponse = request.method === "GET" ? renderPage(pathname) : undefined;
     if (pageResponse) return pageResponse;
 

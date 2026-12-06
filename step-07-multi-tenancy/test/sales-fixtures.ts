@@ -94,6 +94,13 @@ export async function insertKnownCompany(
           [orgId, l.order, l.date, cu.name, cu.email, cu.city, p.name, p.category, l.price.toFixed(2), String(l.qty * scale)],
         );
       }
+      // Step 07, Phase E: a saved settings row (not the defaults), so the data
+      // matrix's CONTROL also sees the company's own row in company_settings.
+      await c.query(
+        `INSERT INTO public.company_settings (org_id, currency, fiscal_year_start_month, sales_threshold)
+         VALUES ($1, 'USD', 1, $2) ON CONFLICT (org_id) DO NOTHING`,
+        [orgId, 100 * scale],
+      );
       await c.query("COMMIT");
     } catch (error) {
       await c.query("ROLLBACK");

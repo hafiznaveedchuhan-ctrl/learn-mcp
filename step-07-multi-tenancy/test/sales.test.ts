@@ -82,7 +82,7 @@ beforeAll(async () => {
 });
 
 describe("tools/list", () => {
-  it("lists exactly the seven tools; all but create_order are read-only, and none takes SQL, a company or a user", async () => {
+  it("lists exactly the twelve tools; only the four writers are not read-only, and none takes SQL, a company or a user", async () => {
     const res = await mcpRequest<{
       tools: Array<{ name: string; annotations?: { readOnlyHint?: boolean }; inputSchema: { properties?: Record<string, unknown> } }>;
     }>(known.token, "tools/list", {});
@@ -92,13 +92,19 @@ describe("tools/list", () => {
       "compare_designs",
       "create_order",
       "describe_schema",
+      "get_company_settings", // step 07, Phase E
       "get_sales_summary",
+      "invite_member", // step 07, Phase E
       "list_company_members",
+      "list_my_companies", // step 07, Phase E
       "list_orders",
+      "remove_member", // step 07, Phase E
+      "update_company_settings", // step 07, Phase E
     ]);
+    const writers = ["create_order", "update_company_settings", "invite_member", "remove_member"];
     const forbidden = ["sql", "query", "orgId", "org_id", "userId", "user_id", "companyId", "organizationId"];
     for (const tool of tools) {
-      expect(tool.annotations?.readOnlyHint, tool.name).toBe(tool.name !== "create_order");
+      expect(tool.annotations?.readOnlyHint, tool.name).toBe(!writers.includes(tool.name));
       expect(Object.keys(tool.inputSchema.properties ?? {}).filter((k) => forbidden.includes(k)), tool.name).toEqual([]);
     }
   });

@@ -251,6 +251,29 @@ export const QUERIES = {
     LEFT JOIN public.order_items i ON i.org_id = p.org_id AND i.product_id = p.product_id
     WHERE p.org_id = $1
     GROUP BY p.product_id, p.name, p.price ORDER BY product`,
+
+  // --- Company settings (step 07, Phase E; db/migrations/0008) --------------
+  // Params: $1 org. No row = the company still uses the defaults.
+  settingsGet: `
+    SELECT currency, fiscal_year_start_month::int AS fiscal_year_start_month,
+           sales_threshold::float8 AS sales_threshold, updated_at::text AS updated_at
+    FROM public.company_settings
+    WHERE org_id = $1`,
+
+  // Params: $1 org, $2 currency, $3 fiscal_year_start_month, $4 sales_threshold
+  // (each NULL = keep the current value), $5 to $7 the defaults, used only when
+  // the company has no row yet. One statement, so two admins saving at once
+  // can't lose each other's fields.
+  settingsUpsert: `
+    INSERT INTO public.company_settings (org_id, currency, fiscal_year_start_month, sales_threshold, updated_at)
+    SELECT $1, coalesce($2::text, $5::text), coalesce($3::smallint, $6::smallint), coalesce($4::numeric, $7::numeric), now()
+    ON CONFLICT (org_id) DO UPDATE SET
+      currency                = coalesce($2::text, company_settings.currency),
+      fiscal_year_start_month = coalesce($3::smallint, company_settings.fiscal_year_start_month),
+      sales_threshold         = coalesce($4::numeric, company_settings.sales_threshold),
+      updated_at              = now()
+    RETURNING currency, fiscal_year_start_month::int AS fiscal_year_start_month,
+              sales_threshold::float8 AS sales_threshold, updated_at::text AS updated_at`,
 } as const;
 
 export type QueryName = keyof typeof QUERIES;

@@ -116,6 +116,12 @@ export function createAuth(env: AuthEnv, database: BetterAuthOptions["database"]
       // so the roles in this bootcamp are just "member" and "admin".
       organization({
         creatorRole: "admin",
+        // Step 07, Phase E: the server sends no email and sign-up doesn't verify
+        // email, so a typed address proves nothing. An invitation is accepted
+        // only by a signed-in user whose email matches it AND is verified
+        // (TENANCY.md, "invitations need a verified email"). No
+        // sendInvitationEmail: invite_member returns a link the admin shares.
+        requireEmailVerificationOnInvitation: true,
         organizationHooks: {
           // Step 07: every new company (personal or created later) starts on the
           // shared tier, with a row in D1's tenant table (migrations/0003). If

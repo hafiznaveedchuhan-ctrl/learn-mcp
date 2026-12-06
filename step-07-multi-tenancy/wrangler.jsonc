@@ -71,5 +71,16 @@
 			"database_name": "learn-mcp-step-07-auth",
 			"database_id": "e25452dd-826c-4d42-88ea-6ec3615743bc"
 		}
+	],
+	// Step 07, Phase E: a short-lived cache of each company's settings (the
+	// source of truth is Neon). Keys are always "org:<orgId>:settings", built
+	// with tenantKey() in src/tenant.ts. Tests and `wrangler dev` use a local
+	// KV, so the placeholder works there. PLACEHOLDER id until the learner runs
+	// `node .\node_modules\wrangler\bin\wrangler.js kv namespace create learn-mcp-step-07-settings` (Phase G).
+	"kv_namespaces": [
+		{
+			"binding": "SETTINGS_CACHE",
+			"id": "REPLACE_WITH_STEP_07_SETTINGS_KV_ID"
+		}
 	]
 }

@@ -100,11 +100,11 @@ Today means the state after the Phase A copy (= step 06). Plan means the phase t
 | `get_sales_summary` | Neon sales rows | `forTenant(ctx)` | Routed by tier (D) |
 | `create_order` | Neon INSERT into orders and order_items | `forTenant(ctx)`; one transaction; RLS `WITH CHECK` | Routed by tier (D) |
 | `list_company_members` (admin) | D1 `member` + `user` | `requireIdentity(ctx).orgId` and `.role`, passed to `listCompanyMembers(orgId)` | Unchanged |
-| `list_my_companies` | D1 `member` + `organization` for the caller's own user id | — | New (E): from `ctx.userId`; marks the current company; says "reconnect to switch" |
-| `get_company_settings` | Neon `company_settings` (RLS), cached in KV | — | New (E): `forTenant`, and the KV key `tenantKey(ctx, "settings")` |
-| `update_company_settings` (admin) | Neon `company_settings`, KV delete | — | New (E): admin check from `ctx.role`; cache cleared after COMMIT |
-| `invite_member` (admin) | D1 `invitation` (Better Auth's adapter) | — | New (E): `organizationId = ctx.orgId` only |
-| `remove_member` (admin) | D1 `member` (Better Auth's adapter) | — | New (E): only members of `ctx.orgId`; never the last admin or yourself |
+| `list_my_companies` | D1 `member` + `organization` for the caller's own user id | `requireIdentity(ctx).userId`; the current company = `ctx.orgId` | **Built (E).** Names and roles only, never company ids; says "reconnect to switch". No switch tool |
+| `get_company_settings` | Neon `company_settings` (RLS), cached in KV | `forTenant(ctx)`; KV key `tenantKey(ctx, "settings")` = `org:<orgId>:settings` | **Built (E).** Any member. No row = the defaults (PKR, July, 0) with `is_default: true` |
+| `update_company_settings` (admin) | Neon `company_settings` (one upsert), then KV delete | admin check from `ctx.role`; `forTenant(ctx)` | **Built (E).** The KV key is deleted only after COMMIT; a failed save never touches the cache |
+| `invite_member` (admin) | D1 `invitation`, written through Better Auth's adapter | `organizationId = ctx.orgId`, `inviterId = ctx.userId` | **Built (E).** Lower-case email, `pending`, 48 h expiry; returns an accept link (no email is sent) |
+| `remove_member` (admin) | D1 `member` (one atomic DELETE) + `invitation` (cancel), in one batch | only members of `ctx.orgId` | **Built (E).** Never yourself; never the last admin, even in a race (section 5) |
 
 ### Resources and prompts
 - **None.** The notes resources and the prompts of steps 2 to 4 were removed in step 05, when the notes became sales data. So nothing can leak through `resources/read` or `prompts/get`.
@@ -118,7 +118,7 @@ Today means the state after the Phase A copy (= step 06). Plan means the phase t
 | **Neon, shared** (`neondb`, binding `HYPERDRIVE`) | Shared-tier business rows. 9 tables have `org_id`: `public.categories`, `products`, `customers`, `orders`, `order_items`, `staging.flat_sales`, `sales_1nf`, `orders_2nf`, `order_lines_2nf` | ENABLE + FORCE RLS (0007); `app.tenant_id` set per transaction by `forTenant` only; the company in every key; the connector role NOBYPASSRLS; Hyperdrive query caching OFF |
 | **Neon, enterprise** (`stockroom_enterprise`, binding `HYPERDRIVE_ENTERPRISE`) *(Phase D)* | Lahore Supplies only | The same migrations and policies; reached only through the router |
 | **D1** (`learn-mcp-step-07-auth`) | Users, sessions, OAuth clients, organizations, members, invitations; `tenant` from Phase D | Every query is filtered by `organizationId` from the verified token, or by the caller's own `userId` |
-| **Workers KV** *(Phase E)* | Cached company settings | Keys built only with `tenantKey(ctx, ...)` → `org:<orgId>:settings`. Never a bare key |
+| **Workers KV** (`SETTINGS_CACHE`, Phase E) | Cached company settings, 60 s TTL | Keys built only with `tenantKey(ctx, ...)` → `org:<orgId>:settings`. Never a bare key (a test lists every key). A cached value is checked with the settings schema before it is trusted |
 | **Hyperdrive** | The connection pool | Query caching OFF on every config: the cache keys on the SQL text, not on `app.tenant_id` (lesson 19.9) |
 
 ### Logs and errors
@@ -143,23 +143,42 @@ Steps 11 to 15 will use the Phase C helpers:
 ## 5. Company life cycle and sign-in
 
 - **Create.** Every new user gets a personal company and is its admin (step 04). From Phase D, a `tenant` row with tier `shared` is created with it. Only an operator changes a tier, never a tool.
-- **Invite and accept** *(Phase E)*. An admin calls `invite_member`. The invitee signs in on the server's `/accept-invitation` page and accepts.
+- **Invite and accept** *(built in Phase E)*. An admin calls `invite_member`. It writes the invitation through Better Auth's database adapter (company = `ctx.orgId`, inviter = `ctx.userId`, lower-case email, `pending`, 48 h) and returns an `accept_url`. The admin shares the link. The invitee opens `/accept-invitation`, signs in, and the page calls Better Auth's own accept endpoint with their session. It adds them only to the invitation's company, and marks the invitation `accepted`, so it works once.
 - **Work in another company.** Reconnect and pick it in the company picker. There is no switch tool.
-- **Remove** *(Phase E)*. An admin calls `remove_member`. The removed person's next call is refused (403), because membership is re-checked on every request.
+- **Remove** *(built in Phase E)*. An admin calls `remove_member`. The removed person's next call is refused (403), because membership is re-checked on every request, and their pending invitations to that company are cancelled.
+  - **You can't remove yourself.**
+  - **The last admin can't be removed.** The rule lives inside ONE atomic D1 `DELETE` ("delete this row only if it is not an admin, or another admin remains"). A check in code followed by a separate delete would let two admins who remove each other at the same moment both succeed, leaving no admin. D1 runs statements one at a time, so the atomic version can't. Test 14 runs that race.
+  - **Not a member** gets the same answer whether the email belongs to someone in another company or to nobody at all. Only the caller's own company is searched, so the answer can't reveal whether an address is registered elsewhere (test 14 compares the two texts).
+
+### Settings cache (Phase E)
+
+- Neon is the source of truth; KV keeps a copy for 60 s (KV's minimum TTL).
+- `update_company_settings` deletes the key only after the transaction commits.
+- **Known limits, both bounded by the 60 s TTL:**
+  1. KV is eventually consistent between Cloudflare locations, so another location may show the old values for up to about a minute.
+  2. A reader that loaded the old row just before an update committed can put it back into KV just after the delete.
+- If the KV delete itself fails, the tool still reports the save (it is committed) and says that old values may show for up to a minute. The log line has the company and no values.
 - **Close.** Not built in this step. For a shared company, delete its rows by `org_id`; for an enterprise company, drop its database and Hyperdrive config.
 
-### Limit: invitations need a verified email *(placeholder; finalized in Phase E)*
+### Limit: invitations need a verified email *(built in Phase E)*
 
-> **The server sends no email**, and step 04 turned on email-and-password sign-in **without email verification**, so a user's `emailVerified` is false unless someone sets it.
+> **The server sends no email.** `invite_member` returns a link; the admin shares it themselves. Step 04 also turned on email-and-password sign-in **without email verification**, so a user's `emailVerified` is false unless someone sets it.
 >
-> **Decision (agreed):** an invitation is accepted only by a signed-in user whose email equals the invitation's email **and** whose `emailVerified` is true. Matching the typed email alone would let anyone who signs up with that address join the company.
+> **The rule:** an invitation is accepted only by a signed-in user whose email equals the invitation's email **and** whose `emailVerified` is true. Better Auth enforces it (`requireEmailVerificationOnInvitation: true` in `src/auth.ts`), along with "still pending", "not expired" and "works once". Matching the typed email alone would let anyone who signs up with that address join the company.
+>
+> **Proved by `test/company.test.ts`** (run 2026-12-06, 169/169):
+> - a verified user with a matching email joins the invitation's company only (tests 7 and 12);
+> - a different email is refused (8);
+> - an unverified matching email is refused, then accepted once verified (9);
+> - an expired invitation is refused (10);
+> - a second accept, by the same or another user, is refused (11).
+>
+> The tests check that each refusal is not OK and that no member row appears. They don't pin Better Auth's error wording, which can change between versions.
 >
 > **Consequence:**
 > - The tests mark their users verified in the test D1.
-> - For the live demo, the learner marks Rosa's and Ben's users verified by hand with a `d1 execute --remote` command.
+> - For the live demo, the learner marks Rosa's and Ben's users verified by hand with a `d1 execute --remote` command (Phase G).
 > - A real deployment needs email verification (Better Auth's `sendVerificationEmail`) or single sign-on before invitations are usable.
->
-> *(Phase E fills in the exact rule, the error messages, and the tests that prove it.)*
 
 ### Per-company single sign-on (README prompt 6): SKIPPED
 

@@ -166,7 +166,7 @@ describe("every tenant database has the same schema", () => {
       return { tables, connect };
     }, "HYPERDRIVE_ENTERPRISE");
 
-    expect(info.tables.length).toBe(9);
+    expect(info.tables.length).toBe(10); // 9 until step 07 Phase E added company_settings (0008)
     for (const t of info.tables) expect({ table: t.table, rls: t.rls, forced: t.forced }).toEqual({ table: t.table, rls: true, forced: true });
     expect(info.connect).toBe(true);
   });

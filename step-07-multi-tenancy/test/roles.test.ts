@@ -83,6 +83,21 @@ describe("the connector role (stockroom_connector)", () => {
     }
   });
 
+  it("on company_settings (step 07, Phase E): SELECT, INSERT and UPDATE, but never DELETE", async () => {
+    const { rows } = await withOwnerDb((c) =>
+      c.query<{ can_select: boolean; can_insert: boolean; can_update: boolean; can_delete: boolean }>(
+        `SELECT has_table_privilege($1, 'public.company_settings', 'SELECT') AS can_select,
+                has_table_privilege($1, 'public.company_settings', 'INSERT') AS can_insert,
+                has_table_privilege($1, 'public.company_settings', 'UPDATE') AS can_update,
+                has_table_privilege($1, 'public.company_settings', 'DELETE') AS can_delete`,
+        [CONNECTOR_ROLE],
+      ),
+    );
+    expect(rows[0]).toEqual({ can_select: true, can_insert: true, can_update: true, can_delete: false });
+    // And a real DELETE as the connector is refused, not just "0 rows".
+    expect(await connectorErrorCode("DELETE FROM public.company_settings")).toBe("42501");
+  });
+
   it("holds no privilege on any sequence (identity columns don't need one)", async () => {
     const { rows } = await withOwnerDb((c) =>
       c.query<{ seq: string }>(
