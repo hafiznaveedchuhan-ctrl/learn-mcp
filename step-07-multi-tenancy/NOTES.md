@@ -26,6 +26,6 @@ Practice: 1 _, 2 _, 3 _, 4 _, 5 _, 6 _, 7 _, 8 _, 9 _, 10 _
 
 ## Reflection
 
-- **Learned:**
-- **Hard:**
-- **Next on my own:**
+- **Learned:** Multi-tenancy is a design for the whole server, not just one SQL filter. The company comes from the token, the router picks the right database, the KV keys start with `org:<id>`, and a test suite that tries to cross the line proves it holds.
+- **Hard:** Keeping secrets safe on Windows with npm 12, which prints commands, and with Neon at its branch limit. I got past it by having the scripts generate and store passwords, by writing the owner strings through a masked prompt, and by using a second database instead of a new branch.
+- **Next on my own:** I'll learn Steps 0–10 again from zero after Step 10. For this step, the focus is the three isolation models (pool, bridge, silo) and how per-company single sign-on (prompt 6, skipped here) would work.
