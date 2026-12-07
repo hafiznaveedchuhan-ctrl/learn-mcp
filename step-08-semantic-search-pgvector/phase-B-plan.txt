@@ -1,0 +1,360 @@
+STEP 08, PHASE B PLAN: migration 0009, pgvector + policies + product descriptions
+=================================================================================
+Status: PLAN ONLY.
+- Code starts only after BOTH: the Phase A exit gate is green (195/195), AND
+  you say "haan".
+- Nothing here has been run.
+- No database command is run by Claude without your approval. Live branches
+  (step-08, step-08-dev) are migrated only by YOU (migrate-all).
+Sources read:
+- the step-08 README (prompt 3, "What you will build");
+- db/migrations 0001 (the demo products), 0004, 0005, 0006, 0007 and 0008;
+- scripts/seed.ts, scripts/seed-company.ts and scripts/migrations.ts
+  (runMigrations, resetTestDatabase);
+- test/global-setup.ts, test/roles.test.ts and test/query-check.test.ts;
+- Neon's pgvector page (fetched 2026-12-07; it says it was last updated
+  2026-11-29).
+
+-------------------------------------------------------------------------------
+1. THE FILE: db/migrations/0009_pgvector_policies.sql (outline)
+-------------------------------------------------------------------------------
+a) The extension:
+     CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
+   Which schema, and why:
+   - public, written out so it never depends on the search_path.
+   - The tables, the connector's USAGE grant (0005) and the default
+     search_path all point at public, so `vector` and `<=>` resolve without
+     schema-qualifying.
+   - Neon's page: "installed per database, not per project". So it must run
+     in neondb AND stockroom_enterprise (migrate-all does both), and in both
+     test databases (global-setup does both).
+   - Test reset: resetTestDatabase() runs DROP SCHEMA public CASCADE. The
+     extension's type and functions live in public, so the cascade drops the
+     extension too, and 0009 recreates it on every test run. IF NOT EXISTS
+     keeps the live branches (no reset) safe.
+   Why the owner can do it:
+   - Neon's pgvector page says pgvector is available on every plan. It does
+     NOT name the role needed.
+   - The owner role (neondb_owner) is Neon's default role, a member of
+     neon_superuser, which Neon lets create its supported extensions.
+   - That is a claim to PROVE, not assume: the first test run proves it. If
+     it is wrong, we see "0009_... failed and was rolled back: permission
+     denied to create extension" (see section 8).
+
+b) The documents (one row per company document):
+     CREATE TABLE public.policy_documents (
+       org_id      text        NOT NULL CHECK (org_id <> ''),
+       document_id text        NOT NULL CHECK (document_id ~ '^[a-z0-9][a-z0-9-]{0,63}$'),
+       title       text        NOT NULL CHECK (char_length(btrim(title)) BETWEEN 1 AND 200),
+       version     integer     NOT NULL DEFAULT 1 CHECK (version >= 1),
+       created_at  timestamptz NOT NULL DEFAULT now(),
+       PRIMARY KEY (org_id, document_id)
+     );
+   document_id is a short slug ("discounts", "returns", "credit-terms"): it is
+   what the model cites, so it is readable and has a fixed shape.
+
+c) The passages (one row per numbered rule):
+     CREATE TABLE public.policy_passages (
+       org_id      text         NOT NULL,
+       document_id text         NOT NULL,
+       line        integer      NOT NULL CHECK (line BETWEEN 1 AND 500),
+       content     text         NOT NULL CHECK (char_length(btrim(content)) BETWEEN 1 AND 1000),
+       embedding   vector(1024) NOT NULL,
+       PRIMARY KEY (org_id, document_id, line),
+       FOREIGN KEY (org_id, document_id) REFERENCES public.policy_documents (org_id, document_id)
+     );
+   - The company is in every key, and the FK includes org_id, so a passage can
+     never point at another company's document (the same pattern as 0004).
+   - NO ON DELETE CASCADE. No tool deletes a document, and a "replace" deletes
+     PASSAGES, not the document (section 4).
+   - embedding is NOT NULL: a passage without a vector can't be searched, so
+     it must not exist. add_policy_document and the embed script embed before
+     inserting.
+   - vector(1024) itself rejects any other length, and pgvector rejects NaN
+     and Infinity. That is the database's half of the "1,024 finite numbers"
+     rule; src/embed.ts (Phase C) is the other half.
+   - The limits (line 1..500, content <= 1000 characters, title <= 200) are
+     the database's backstop for add_policy_document's own, stricter limits
+     (Phase E).
+
+d) The products:
+     ALTER TABLE public.products
+       ADD COLUMN description           text CHECK (description IS NULL OR char_length(btrim(description)) BETWEEN 1 AND 300),
+       ADD COLUMN description_embedding vector(1024);
+   Both are NULLABLE, on purpose:
+   - description: companies seeded BEFORE 0009, and any product created
+     later without a sentence, have none. A NOT NULL would make this ALTER
+     fail on every existing row.
+   - description_embedding: a migration is SQL only and can't call Workers
+     AI, so no embedding can exist when 0009 runs. The embed script (Phase C)
+     fills it. find_products (Phase D) searches only rows WHERE
+     description_embedding IS NOT NULL. A product without one is simply not
+     findable by meaning, never an error.
+   - ADD COLUMN with no default changes metadata only: no table rewrite. The
+     existing products policy (0007) already covers the new columns: RLS is
+     per row, not per column.
+
+e) The product sentences: section 2.
+f) RLS: section 3.  g) Privileges: section 4.
+
+-------------------------------------------------------------------------------
+2. HOW "ONE SENTENCE PER SAMPLE PRODUCT, WRITTEN IN THE MIGRATION" REACHES
+   EVERY COMPANY
+-------------------------------------------------------------------------------
+Facts:
+- The sample products are demo-company's 11 products: the 10 in 0001 plus
+  Saffron 10g.
+- Every real company gets its products from scripts/seed.ts, which COPIES
+  demo-company's rows (read as demo-company, then written as the target, in
+  one transaction; matched by natural key, ON CONFLICT DO NOTHING).
+- demo-company exists in BOTH tenant databases, because 0001–0004 ran in both.
+
+CHOSEN: write the 11 sentences onto demo-company's products in 0009, and let
+the seed copy them.
+- In 0009, inside the migration's own transaction (runMigrations wraps each
+  file in BEGIN/COMMIT):
+    SELECT set_config('app.tenant_id', 'demo-company', true);   -- transaction-local
+    UPDATE public.products p SET description = d.description
+      FROM (VALUES ('Basmati Rice 5kg', '<one plain sentence>'), ... 11 rows ...) AS d (name, description)
+     WHERE p.org_id = 'demo-company' AND p.name = d.name;
+  Then a guard: a DO block counts demo-company's products with a description
+  and RAISEs EXCEPTION unless it is exactly 11. So a typo in a name fails the
+  migration loudly instead of silently leaving a product blank.
+  set_config(..., true) ends at the migration's COMMIT, so nothing leaks to the
+  next file or session.
+- scripts/seed.ts (Phase B changes):
+  - the products read from demo-company also selects description;
+  - the products INSERT also writes it;
+  - plus ONE backfill statement for the target company:
+      UPDATE public.products t SET description = d.description
+        FROM unnest($2::text[], $3::text[]) AS d (name, description)
+       WHERE t.org_id = $1 AND t.name = d.name AND t.description IS NULL;
+  - SeedCounts gains "descriptions" (rows backfilled this run).
+  - description_embedding is NOT copied: embeddings are made per company by
+    the embed script (Phase C), so every vector comes from one known model run.
+
+What happens:
+- demo-company: gets all 11 sentences from 0009 itself, in each database the
+  migration runs in.
+- A company seeded AFTER 0009: the INSERT copies all 11 sentences.
+  description_embedding stays NULL until `npm run embed:...` (Phase C).
+- A company seeded BEFORE 0009 (its products already exist):
+  - right after 0009, it has NO descriptions: 0009 touches only demo-company,
+    never another company's rows;
+  - re-running the seed (safe, idempotent) fills them through the backfill
+    (only the NULL ones, matched by name);
+  - a product the company renamed, or added itself, stays NULL: honest, and
+    find_products just won't find it by meaning.
+- The step-07 rows copied into branch step-08 (dead org ids) get nothing.
+  That's harmless: RLS shows them to no one.
+
+Why this way, and not the alternatives:
+- It keeps ONE source of truth for sample data (demo-company), and the
+  existing seed flow, which already works per tier (seedDatabaseFor).
+- It touches only demo-company from a migration. A migration should never
+  rewrite real companies' rows.
+- Rejected: an UPDATE by name across ALL companies in 0009. Under FORCE RLS,
+  with no company set, the owner updates 0 rows (unless it has BYPASSRLS:
+  roles.test only REPORTS that). It would fail silently, and if it worked, a
+  migration would edit every company's data.
+- Rejected: a global lookup table product_descriptions(name, description).
+  It is a second copy of sample data, needs a join in the seed, and raises
+  the RLS question for a table with no company.
+
+Does a lookup table without org_id need RLS?
+- Not created in this plan.
+- In general: a table with no org_id holds no company's data, so RLS has
+  nothing to separate. The protection would be privileges: no grant to the
+  connector.
+- If it ever held per-company text, it would need org_id and RLS like
+  everything else.
+
+-------------------------------------------------------------------------------
+3. ROW-LEVEL SECURITY (identical to 0007)
+-------------------------------------------------------------------------------
+For public.policy_documents AND public.policy_passages:
+  ALTER TABLE ... ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE ... FORCE ROW LEVEL SECURITY;
+  CREATE POLICY tenant_isolation ON ... FOR ALL TO PUBLIC
+    USING (org_id = current_setting('app.tenant_id', true))
+    WITH CHECK (org_id = current_setting('app.tenant_id', true));
+- The text is byte-for-byte 0007's.
+- public.products already has it (0007). Its new columns are covered.
+- Fails closed: with no company set, current_setting is NULL or '', no org_id
+  equals it, so 0 rows are seen and none written.
+
+-------------------------------------------------------------------------------
+4. PRIVILEGES (the style of 0005/0006). This is ALL of it:
+-------------------------------------------------------------------------------
+  GRANT SELECT, INSERT, UPDATE ON public.policy_documents TO stockroom_connector;
+  GRANT SELECT, INSERT, DELETE ON public.policy_passages  TO stockroom_connector;
+  REVOKE TRUNCATE ON public.policy_documents, public.policy_passages
+    FROM PUBLIC, stockroom_connector, CURRENT_USER;
+Why exactly these:
+- SELECT on both: search_sales_policy (Phase D) reads passages and joins the
+  document title.
+- policy_documents INSERT + UPDATE, no DELETE: add_policy_document does an
+  upsert (INSERT ... ON CONFLICT (org_id, document_id) DO UPDATE SET title,
+  version = version + 1). No tool removes a document.
+- policy_passages INSERT + DELETE, no UPDATE: a replace deletes that
+  document's old passages and inserts the new ones, in one forTenant
+  transaction (Phase E). A passage is never edited in place.
+- products: NO new grant. The connector keeps SELECT only (0005), which
+  find_products needs.
+  - Descriptions and their embeddings are written by the OWNER's scripts
+    (seed, embed), never by a tool.
+  - If a later phase ever needs the Worker to write a product embedding, that
+    is a new migration with a column-level grant, decided then.
+- No sequence grants: the new tables have no identity columns.
+- TRUNCATE: revoked from both roles on both new tables (RLS doesn't apply to
+  TRUNCATE).
+
+-------------------------------------------------------------------------------
+5. APPLYING IT EVERYWHERE, AND WHAT COULD FAIL
+-------------------------------------------------------------------------------
+- Tests: global-setup resets both test databases, then runs 0001–0009 in
+  each. That is the first real proof.
+- Live: YOU run
+  - npm run db:migrate-all:dev (step-08-dev: neondb, then stockroom_enterprise);
+  - later, npm run db:migrate-all:step-08.
+  Predicted output: section 7, P1.
+Statements that could fail:
+- On a SECOND run: none. The runner records 0009's checksum and skips it.
+  CREATE TABLE, CREATE POLICY and the demo UPDATE are NOT idempotent on
+  purpose. Running the file by hand twice would fail on CREATE TABLE (42P07),
+  which is the right outcome. Never edit 0009 after it is applied (a
+  checksum mismatch stops the runner).
+- On the ENTERPRISE database:
+  - CREATE EXTENSION must succeed in stockroom_enterprise separately (per
+    database);
+  - the demo guard needs demo-company's 11 products there too: they are
+    there, because 0001–0004 ran there;
+  - GRANT ... TO stockroom_connector works because the role is branch-wide
+    (made by 0005 in the shared database).
+- On the live branch: if someone ever created `vector` in ANOTHER schema
+  there, IF NOT EXISTS keeps that one, and CREATE TABLE then fails with
+  "type vector does not exist" (42704). Section 8 says how we'd see it.
+
+-------------------------------------------------------------------------------
+6. TESTS THIS PHASE ADDS OR EXTENDS (no code yet)
+-------------------------------------------------------------------------------
+New file test/pgvector.test.ts. Each test runs on BOTH test databases
+(withOwnerDb / withDb with "HYPERDRIVE" and "HYPERDRIVE_ENTERPRISE"):
+  V1 The extension is installed (pg_extension has vector; [report] its
+     version) in both databases.
+  V2 Catalog: policy_documents and policy_passages have relrowsecurity = true
+     AND relforcerowsecurity = true, and their tenant_isolation policy's USING
+     and WITH CHECK text equals products' policy text, in both databases.
+  V3 The vector column enforces its shape: inserting a 1023-number vector
+     fails with 22000, and a NaN is refused. Owner, inside a rolled-back
+     transaction, company set.
+  V4 demo-company: 11 products, 11 with a description, 0 with a
+     description_embedding, in both databases.
+  V5 As the CONNECTOR, with NO company set and NO WHERE:
+     SELECT count(*) FROM policy_documents / policy_passages / products = 0,
+     in both databases.
+Extended (existing files):
+- test/roles.test.ts: one new test for the connector:
+  - policy_documents: SELECT, INSERT, UPDATE = true, DELETE = false;
+  - policy_passages: SELECT, INSERT, DELETE = true, UPDATE = false;
+  - products: UPDATE still false;
+  - plus a real DELETE on policy_documents and a real TRUNCATE on
+    policy_passages, each refused with 42501.
+  The existing catalog-driven TRUNCATE test covers the new tables
+  automatically.
+- test/query-check.test.ts: "finds the 12 business tables" (+ policy_documents,
+  policy_passages).
+- test/router.test.ts: forced RLS on 12 tables in the enterprise database
+  (was 10).
+- test/data-matrix.test.ts: both tables in its table list and readable list.
+  The catalog-driven INSERT/UPDATE/DELETE checks then cover them.
+- test/sales-fixtures.ts: insertKnownCompany also inserts one policy document
+  and two passages per company (marker text, a constant 1024-number vector),
+  so every CONTROL ("A sees its own rows") has rows to see.
+- test/tenancy/database.test.ts (D1/D2): 9 readable org_id tables (was 7). The
+  no-WHERE checks then cover both new tables in both databases, with no
+  company set too. That is the step-08 "no-WHERE returns 0 rows" proof
+  through the existing helper.
+- test/seed-target.test.ts or normalized.test.ts, one new test:
+  - seeding copies 11 descriptions;
+  - after the owner blanks a seeded company's descriptions (simulating
+    "seeded before 0009"), a re-seed backfills exactly those.
+Expected: 195 + 5 (pgvector) + 1 (roles) + 1 (seed) = 201 tests in 23 files.
+This is a TARGET until a real run.
+
+-------------------------------------------------------------------------------
+7. YOUR PREDICTIONS (write your own line before each query runs)
+-------------------------------------------------------------------------------
+P1 npm run db:migrate-all:dev
+   I expect, for each of neondb and stockroom_enterprise: "Applied 1
+   migration(s); 8 already ran", because step-08-dev came from step-07-dev,
+   which had 0001–0008.
+P2 SELECT extname, extversion FROM pg_extension WHERE extname = 'vector';
+   (in each database)
+   I expect 1 row in each database, because 0009 creates it per database. The
+   version is whatever Neon installs (its page's example names 0.8.x; we
+   report the real one).
+P3 SELECT relname, relrowsecurity, relforcerowsecurity FROM pg_class
+   WHERE relname IN ('policy_documents', 'policy_passages');
+   I expect 2 rows, both true / true, in each database, because 0009 ENABLEs
+   and FORCEs both.
+P4 As the connector, no company set: SELECT count(*) FROM public.policy_passages;
+   I expect 0, because current_setting('app.tenant_id', true) is NULL, so no
+   row matches the policy (and with no embed run yet, there are no rows
+   anyway; the test fixture adds some).
+P5 As the connector, company = Karachi (test fixture), on stockroom_test, no
+   WHERE: SELECT DISTINCT org_id FROM public.policy_passages;
+   I expect 1 row (Karachi's id), because RLS hides every other company. The
+   same query on stockroom_test_enterprise: 0 rows, because Karachi has no
+   rows there.
+P6 Owner, demo-company set:
+   SELECT count(*) FILTER (WHERE description IS NOT NULL), count(description_embedding)
+   FROM public.products;
+   I expect 11 and 0: 0009 wrote 11 sentences, and nothing has been embedded
+   yet.
+P7 INSERT a passage with a 1023-number vector.
+   I expect an error 22000 ("expected 1024 dimensions, not 1023"), because
+   vector(1024) fixes the length.
+P8 As the connector: TRUNCATE public.policy_passages;
+   I expect error 42501, because 0009 revokes TRUNCATE (RLS wouldn't stop it).
+P9 Re-seed a company whose products have no descriptions.
+   I expect "descriptions: 11" in the seed's table the first time and 0 the
+   second time, because the backfill only fills NULLs.
+
+-------------------------------------------------------------------------------
+8. WHERE THIS PHASE IS MOST LIKELY TO BREAK, AND HOW WE'D SEE IT
+-------------------------------------------------------------------------------
+1) CREATE EXTENSION refused, or `vector` found in another schema.
+   - Seen as: npm test stops in global-setup before any test, with
+     "0009_pgvector_policies.sql failed and was rolled back: permission denied
+     to create extension "vector"" (42501), or "type "vector" does not exist"
+     (42704).
+   - The runner rolls back, so the database is left at 0008, unchanged.
+   - Fix path: check the owner's role in the Neon console. We'd decide
+     together; I wouldn't work around it.
+2) The demo descriptions match fewer than 11 products (a name typo, or a
+   product name different in one database).
+   - Seen as: the 0009 guard RAISEs "expected 11 demo products with a
+     description, found N", and the whole migration rolls back.
+   - Without the guard this would be silent, which is why it's there.
+3) Existing tests that count tables or need control rows.
+   - Seen as: clear diffs, not leaks: query-check ("10" vs 12), router (10 vs
+   12), database D1/D2 (7 vs 9), data-matrix CONTROL ("expected A's org_id,
+   got []") if the fixtures don't add passages.
+   - These are planned edits (section 6). A failure we did NOT plan for is
+     reported to you, not patched.
+(Later, not this phase: pg returns a vector column as text "[...]". Phase D
+parses it, or selects only similarity, never the raw vector.)
+
+-------------------------------------------------------------------------------
+ORDER OF WORK (after the Phase A gate is green AND "haan")
+-------------------------------------------------------------------------------
+ B1 Write 0009 and the seed.ts change, then npm run typecheck.
+ B2 Write the tests (new + extended), then npm run typecheck.
+ B3 npm test in the background, filtered; I ask before reading the output.
+    Target 201.
+    Any failure: names + diagnosis, nothing fixed without "haan".
+ B4 Report in chat. YOU run npm run db:migrate-all:dev and compare it with
+    P1. Live step-08 waits for Phase H.
+Each command needs your approval. No git, no deploy, no --remote, no
+neonctl or Neon MCP.
