@@ -45,7 +45,7 @@ Screenshots: `claude.png` and `chatgpt.png` in this folder.
 - **The CI baseline uses the test embedder:** it is a regression gate, not a quality number. The real numbers come from bge-m3.
 - **CI:** `.github/workflows/step-08-retrieval.yml` runs `npm ci`, `npm run typecheck` and `npm run eval:retrieval:offline`, with no secrets.
 
-CI run link: ✍️ LIKHO
+CI run link: https://github.com/hafiznaveedchuhan-ctrl/learn-mcp/actions/runs/48276423881
 
 ## Words vs meaning
 
