@@ -18,21 +18,37 @@
 import type { McpServer } from "@modelcontextprotocol/server";
 import { RESOURCE_MIME_TYPE, registerAppResource } from "@modelcontextprotocol/ext-apps/server";
 import ordersTableHtml from "../widgets/dist/orders-table.html";
+import salesChartHtml from "../widgets/dist/sales-chart.html";
 
 /** The orders table, shown with list_orders results. */
 export const ORDERS_TABLE_URI = "ui://stockroom/orders-table.html";
 
+/** The sales chart, shown with get_sales_summary results (Phase D). */
+export const SALES_CHART_URI = "ui://stockroom/sales-chart.html";
+
 /** Every widget resource, in a fixed order (test/tenancy/surfaces.test.ts S1 lists exactly these). */
-export const WIDGET_URIS = [ORDERS_TABLE_URI] as const;
+export const WIDGET_URIS = [ORDERS_TABLE_URI, SALES_CHART_URI] as const;
+
+/** One static page per widget: the same for every company. */
+function registerWidget(server: McpServer, name: string, uri: string, description: string, html: string): void {
+  registerAppResource(server, name, uri, { description }, async () => ({
+    contents: [{ uri, mimeType: RESOURCE_MIME_TYPE, text: html }],
+  }));
+}
 
 export function registerWidgetResources(server: McpServer): void {
-  registerAppResource(
+  registerWidget(
     server,
     "Orders table",
     ORDERS_TABLE_URI,
-    { description: "Interactive table of the company's orders, shown with list_orders results." },
-    async () => ({
-      contents: [{ uri: ORDERS_TABLE_URI, mimeType: RESOURCE_MIME_TYPE, text: ordersTableHtml }],
-    }),
+    "Interactive table of the company's orders, shown with list_orders results.",
+    ordersTableHtml,
+  );
+  registerWidget(
+    server,
+    "Sales chart",
+    SALES_CHART_URI,
+    "Bar chart of the company's sales by month, product or customer, shown with get_sales_summary results.",
+    salesChartHtml,
   );
 }

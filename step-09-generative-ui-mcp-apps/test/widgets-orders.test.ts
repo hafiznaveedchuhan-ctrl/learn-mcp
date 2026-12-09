@@ -25,7 +25,8 @@ beforeAll(async () => {
 }, 120_000);
 
 describe("OrdersTable widget (Phase C)", () => {
-  it("C-T1. tools/list: list_orders links ui://stockroom/orders-table.html; no other tool links a page", async () => {
+  // Phase D changed the last check: get_sales_summary now links the sales chart too.
+  it("C-T1. tools/list: list_orders links ui://stockroom/orders-table.html; only the widget tools link a page", async () => {
     const res = await mcpRequest<{ tools: ListedTool[] }>(c.karachi.admin.conn.token, "tools/list", {});
     expect(res.error).toBeUndefined();
     const tools = res.result?.tools ?? [];
@@ -34,7 +35,7 @@ describe("OrdersTable widget (Phase C)", () => {
     // The legacy key some hosts still read carries the same URI (registerAppTool writes both).
     expect(listOrders?._meta?.[RESOURCE_URI_META_KEY]).toBe(ORDERS_TABLE_URI);
     const linked = tools.filter((t) => t._meta?.ui?.resourceUri !== undefined || t._meta?.[RESOURCE_URI_META_KEY] !== undefined);
-    expect(linked.map((t) => t.name)).toEqual(["list_orders"]);
+    expect(linked.map((t) => t.name).sort()).toEqual(["get_sales_summary", "list_orders"]);
   });
 
   it("C-T2. resources/read: the built page, MCP Apps mime type, byte-identical for both companies", async () => {

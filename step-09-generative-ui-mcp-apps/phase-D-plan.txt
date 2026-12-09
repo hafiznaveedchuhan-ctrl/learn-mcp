@@ -1,0 +1,135 @@
+# Step 09, Phase D: SalesChart widget on get_sales_summary (plan; waiting for "haan")
+
+## Context
+Phase C is committed: the OrdersTable widget works with list_orders, 250/250 tests in 32 files.
+
+Phase D adds the second widget, a **SalesChart** linked to `get_sales_summary`, so a "how much did we sell" question shows a chart in the chat.
+
+The same rule as Phase C holds: the tool's behaviour, input, output, tenancy and text fallback stay exactly as they are. Only `_meta` gains the `ui://` link, and the server gains one resource: the chart's HTML.
+
+**Rules, unchanged:**
+- No git writes.
+- No deploy, secret, create or `--remote`.
+- No reading `.env*` or `.dev.vars`.
+- One command at a time, each after your "haan".
+
+## What I read (facts the plan relies on)
+- **`get_sales_summary`** (`src/server.ts:357`):
+  - It uses `server.registerTool` (not yet `registerAppTool`).
+  - Input: `by` (month | product | customer), optional `from` and `to`, and `limit` (1–20, default 5; product and customer only).
+  - Output: `structuredContent { by, rows[], totals { orders, revenue } }`.
+  - Text: a summary line plus the rows as JSON. That's the fallback for clients without MCP Apps.
+- **The row shapes come from `src/queries.ts`, and they differ by `by`:**
+  - month: `{ month "YYYY-MM", orders, revenue }`. **Every** month in the range, no limit.
+  - product: `{ product «…», units, revenue }`, top N by revenue.
+  - customer: `{ customer «…», city «…», orders, spend }`, top N by spend. **The value key is `spend`, not `revenue`.**
+- **The data is already aggregated.** At most 20 rows for product or customer, and one row per month. No big arrays, so the payload stays small.
+- **Host style variables in ext-apps 2.0.4** (`dist/src/generated/schema.d.ts`) include `--color-text-info`, `--color-border-info`, `--color-background-info`, `--color-text-secondary` and `--color-border-primary`. The bars use these, with system-colour fallbacks.
+- **`test/widgets-orders.test.ts` C-T1 asserts that ONLY list_orders links a page.** Phase D breaks it on purpose, so C-T1 changes (D4).
+- **S1 in `test/tenancy/surfaces.test.ts` compares against `WIDGET_URIS`.** Adding the new URI to that list updates S1 automatically; its code doesn't change.
+
+---------------------------------------------------------------------------
+## D1. Server changes
+- **`src/widgets.ts`:**
+  - `SALES_CHART_URI = "ui://stockroom/sales-chart.html"`;
+  - `import salesChartHtml from "../widgets/dist/sales-chart.html"`;
+  - `WIDGET_URIS = [ORDERS_TABLE_URI, SALES_CHART_URI]`;
+  - `registerWidgetResources` registers a second resource, "Sales chart", the same way as the first. It's the same static page for every company, with no `_meta.ui.csp`.
+- **`registerGetSalesSummary`** changes from `server.registerTool(...)` to `registerAppTool(server, ...)`, with `_meta: { ui: { resourceUri: SALES_CHART_URI } }` added.
+  - The handler, the schemas, the text and `structuredContent` are unchanged.
+  - The description gets one sentence: "Clients that show apps display the result as a chart." Phase F refines the wording.
+- **No company or user id in any input.** Every chart call goes through `requireIdentity` and `forTenant`.
+
+## D2. The widget: `widgets/src/sales-chart/` (index.html, main.tsx, sales-chart.css)
+It uses the shared `useHostApp`, `toResultView` and `displayText`. **No chart library:** the chart is plain SVG drawn by React.
+
+- **The data is checked with Zod first.** The schema is `{ by: enum, rows: array of records, totals: { orders, revenue } }`. If the shape is wrong, the widget shows the tool's text instead.
+- **The value per row:**
+  - `revenue` for month and product;
+  - `spend` for customer (one small `valueKey(by)` function).
+- **Two chart shapes:**
+  - **by = month: vertical bars**, one per month, oldest to newest.
+    - The x labels are the months ("2026-03").
+    - Each bar has its value written above it as text.
+    - A thin baseline is drawn.
+    - The SVG uses a `viewBox` and `width="100%"`, so it scales to the host's width. With many months (more than 12), the labels are shortened to "Mar 26", and the chart scrolls sideways inside its box instead of squeezing.
+  - **by = product or customer: horizontal bars**, highest first, already in that order from SQL.
+    - The name is on the left (customer rows add "· city").
+    - The bar is in the middle.
+    - The value is written at the end of the bar as text.
+    - Long names are cut to about 28 characters with "…", and the full name goes in a `<title>` tooltip.
+- **The bars scale to the largest value.** A value of 0 draws no bar, but its number still shows "0.00".
+- **Accessibility, not colour alone:**
+  - `<svg role="img" aria-labelledby>`, with a `<title>` ("Revenue by month, 2026-01 to 2026-06") and a `<desc>` that states the highest and lowest row.
+  - Every value is printed as text next to its bar.
+  - **A "Show as table" `<details>`** under the chart holds the same rows in a real `<table>` (caption and `scope="col"` headers), for screen readers and copying.
+- **Theme:**
+  - The bar fill is `var(--color-text-info, var(--color-border-info, LinkText))`;
+  - the axis and baseline use `var(--line)`;
+  - the labels use `var(--ink)` and `var(--sub)`;
+  - **nothing is hard-coded white or black.**
+- **Header line:** "Revenue by month · 120 orders · total 45,678.90", from `totals`.
+- **States, shown as words:**
+  - "Loading sales…" before the result arrives;
+  - "No sales in this range." when `totals.orders` is 0 or there are no rows;
+  - the tool's own error text when `isError`;
+  - "Couldn't switch the chart: <text>" when a switch call fails (see D3).
+- **Rendering:** React text only (`{value}`), with «» removed for display through `displayText`.
+
+## D3. Switch buttons (you chose YES)
+Three buttons above the chart: **"By month · By product · By customer"**. The current one is marked with `aria-pressed="true"` **and** the word "(shown)", not only a colour.
+
+- A click calls `app.callServerTool({ name: "get_sales_summary", arguments: { by, from, to } })`. `from` and `to` come from `ontoolinput`; `limit` is kept only for product and customer, because the tool refuses `limit` with month.
+- It's the same host-mediated call as list_orders' "Next page": the server re-checks the token, the membership and the company.
+- If you say NO, the chart only shows what the model asked for, with no buttons. That's smaller and simpler.
+
+## D4. Tests (+2 in a new file, and C-T1 changed honestly)
+
+| # | File | Test |
+|---|---|---|
+| D-T1 | new `test/widgets-sales.test.ts` | `tools/list`: `get_sales_summary._meta.ui.resourceUri` = `ui://stockroom/sales-chart.html`, and the legacy `_meta["ui/resourceUri"]` key is the same value. `list_orders` still links the orders table. |
+| D-T2 | same file | `resources/read` of the sales-chart URI, for Karachi AND Lahore (sending `Mcp-Name` = the uri): one content item, `RESOURCE_MIME_TYPE`, text identical to the built `sales-chart.html`, **byte-identical for both companies**, and no orgId in the page. |
+| C-T1 (changed) | `test/widgets-orders.test.ts` | "no other tool links a page" becomes "the linked tools are exactly `get_sales_summary` and `list_orders`" (sorted). |
+| S1 (no code change) | `test/tenancy/surfaces.test.ts` | Picks up the new URI through `WIDGET_URIS`. It still checks that the list is the same for both companies. |
+| B-T1..B-T3 | `test/widgets-build.test.ts` | Already loop over every built widget, so `sales-chart.html` is checked automatically: self-contained, no external URLs, under the 600 KB cap. |
+| C-T3 | `test/widgets-orders.test.ts` | Already scans all of `widgets/src/**`, so the new widget is covered for innerHTML-type sinks. |
+
+- The existing `get_sales_summary` tests (`sales.test.ts`, `tenancy/tools.test.ts`, `list-orders.test.ts`, `data-matrix.test.ts`) stay unchanged and must still pass. That proves the output and the isolation didn't move.
+- **Target: 250 + 2 = 252 tests in 33 files.**
+- **The Worker bundle grows by about 450 KB** (a second self-contained React page). That's still far under the Workers size limit. A shared, smaller bundle is a possible later idea, not part of this phase.
+
+## D5. Order of work (each command after a "haan")
+1. Write D1 and D2 (plus D3 if you say yes) and the D4 tests. I show you the `src/server.ts` and `src/widgets.ts` diffs.
+2. `npm run build:widgets`: both HTML files and their sizes.
+3. `npm run typecheck`.
+4. `npx vitest run test/widgets-build.test.ts test/widgets-orders.test.ts test/widgets-sales.test.ts test/tenancy/surfaces.test.ts test/sales.test.ts`, unfiltered. I'll give a prediction before it runs.
+5. The full `npm test` in the background, with the filter. **Prediction: 252/252 in 33 files.**
+6. Add the RESULT to this file and the scratchpad copy, list the files to commit, then STOP.
+
+## Exit gate
+- `sales-chart.html` built, self-contained and under the cap;
+- typecheck clean;
+- 252/252;
+- the `get_sales_summary` output unchanged apart from `_meta` on `tools/list`;
+- the chart resource is byte-identical for both companies;
+- no innerHTML-type sinks;
+- values shown as text, not colour alone;
+- no hard-coded white or black.
+
+## Files
+- **New:**
+  - `widgets/src/sales-chart/index.html`, `main.tsx`, `sales-chart.css`;
+  - `test/widgets-sales.test.ts`;
+  - `phase-D-plan.txt`.
+- **Changed:**
+  - `src/widgets.ts` (the second URI and resource);
+  - `src/server.ts` (registerGetSalesSummary);
+  - `test/widgets-orders.test.ts` (C-T1).
+
+---------------------------------------------------------------------------
+## RESULT (2026-12-10, measured)
+- `npm run build:widgets`: `orders-table.html` 458,181 bytes (unchanged), `sales-chart.html` 462,610 bytes (under the 600 KB cap).
+- `npm run typecheck`: clean (Worker and widgets).
+- The 5 affected files (D5.4): **31/31**. My prediction of 20 was wrong: counting `it(` lines missed tests generated in loops.
+- Full `npm test`, first try: **did not finish**. No summary line; one failure after ~280 s in `test/sales.test.ts` ("cross-company: Ben's token sees none of Rosa's rows in describe_schema/answer_business_question/compare_designs"); exit code 4. An unrelated background dev-server task died with exit code 4 at the same time, so most likely the processes were stopped from outside (not proven). Phase D doesn't touch those tools.
+- Full `npm test`, second try (same code, nothing changed): **Test Files 33 passed (33), Tests 252 passed (252)**, Duration 872.94s. Prediction 252/252 in 33 files: met.

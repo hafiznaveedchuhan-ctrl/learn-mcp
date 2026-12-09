@@ -26,7 +26,7 @@ import { ABSTAIN_MESSAGE, MAX_PASSAGES, NO_MATCH_MESSAGE, THRESHOLD, findProduct
 import { forTenant, tenantLog } from "./tenant";
 import { asUserData } from "./user-data";
 import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
-import { ORDERS_TABLE_URI, registerWidgetResources } from "./widgets";
+import { ORDERS_TABLE_URI, SALES_CHART_URI, registerWidgetResources } from "./widgets";
 
 /**
  * Builds a fresh MCP server for ONE request.
@@ -355,7 +355,10 @@ function registerListOrders(server: McpServer): void {
 }
 
 function registerGetSalesSummary(server: McpServer): void {
-  server.registerTool(
+  // Step 09, Phase D: the same tool, now linked to the sales chart widget.
+  // Handler, schemas, text and structuredContent are unchanged (text fallback).
+  registerAppTool(
+    server,
     "get_sales_summary",
     {
       title: "Sales totals by month, product or customer",
@@ -364,7 +367,9 @@ function registerGetSalesSummary(server: McpServer): void {
         "orders and revenue. Optional from and to limit it to a date range (inclusive). For product and customer, limit " +
         "(1 to 20, default 5) keeps only the top rows by revenue; month always returns every month in the range. " +
         "Revenue uses the price paid on each sale. Use this instead of paging through list_orders to answer " +
-        "'how much did we sell?' questions.",
+        "'how much did we sell?' questions. " +
+        "Clients that show apps display the result as a chart.",
+      _meta: { ui: { resourceUri: SALES_CHART_URI } },
       inputSchema: z.object({
         by: z
           .enum(SUMMARY_BY, `by must be one of: ${SUMMARY_BY.join(", ")}`)
