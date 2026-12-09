@@ -1,0 +1,38 @@
+# Step 09: CI with no secrets, no database, no Cloudflare, no Neon.
+# typecheck also builds the 3 MCP Apps widgets (Vite) and type-checks them;
+# the retrieval question set runs with the test embedder (as in step 08).
+name: step-09 widgets and retrieval eval
+
+on:
+  push:
+    paths:
+      - "step-09-generative-ui-mcp-apps/**"
+      - ".github/workflows/step-09-retrieval.yml"
+  pull_request:
+    paths:
+      - "step-09-generative-ui-mcp-apps/**"
+      - ".github/workflows/step-09-retrieval.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  retrieval:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: step-09-generative-ui-mcp-apps
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-09-generative-ui-mcp-apps/package-lock.json
+      - run: npm ci
+      # Builds widgets/dist/*.html, runs wrangler types, then tsc for the Worker and the widgets.
+      - run: npm run typecheck
+      # Exits non-zero if found or abstained drops below evals/baseline.json,
+      # if THRESHOLD changed without re-measuring, or if there is no baseline.
+      - run: npm run eval:retrieval:offline

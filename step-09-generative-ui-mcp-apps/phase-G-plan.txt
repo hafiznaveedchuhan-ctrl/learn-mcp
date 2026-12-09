@@ -1,0 +1,100 @@
+# Step 09, Phase G: the remaining widget tests + the CI workflow
+
+After approval, this plan is saved as `step-09-generative-ui-mcp-apps/phase-G-plan.txt`, with a copy at `C:\Users\DELL\AppData\Local\Temp\claude\s\462307465529\scratchpad\step-09-phase-G-plan.txt`.
+
+## Context
+Phase F is committed: 259/259 tests in 35 files.
+
+PROGRESS.md lists 6 Phase G test items, plus the CI workflow `step-09-retrieval.yml`, which HANDOFF says must be shown to you before it's written (its full text is below).
+
+Most of the items are already covered by earlier phases. Phase G adds only what's missing, and doesn't change any code in `src/`.
+
+| Item | Status |
+|---|---|
+| (1) each widget tool links the right `ui://` with `RESOURCE_MIME_TYPE` | **Covered:** C-T1/C-T2, D-T1/D-T2, E-T1/E-T2 |
+| (2) built HTML has no external URLs | **Covered:** B-T2 (loops over every widget) |
+| (3) cross-tenant through the widget-called tools | **Covered:** tenancy T1 (list_orders, get_sales_summary, open_order_form), T2 (a forged cursor, the "Next page" path), E-T3/E-T4 (the form and create_order) |
+| (4) no innerHTML-type sinks | **Covered:** C-T3 (scans all of `widgets/src`) |
+| (5) payload-size cap on tool results (about 130 KB) | **NEW:** G-T1, G-T2 |
+| (6) a text fallback is present | **NEW:** G-T3 |
+
+## New `test/widgets-payload.test.ts` (+3 tests)
+- **Setup:**
+  - one user (`connectNewUser`, `test/oauth.ts`) with the known fixture (`insertKnownCompany`, `test/sales-fixtures.ts`);
+  - a second user, "Bulk", whose company gets **201 customers and 201 products**. They're inserted with `generate_series` through `withOwnerTenant` (`test/owner-db.ts`), which sets the tenant and commits. The description and embedding columns are nullable (migration 0009), so they're left empty.
+- **The cap:** `MAX_RESULT_BYTES = 130_000`, the bytes of `JSON.stringify(result)`, so both the text and the structuredContent are counted.
+- **G-T1, normal data:** the largest call of each widget tool stays under the cap:
+  - `list_orders {limit: 25}`;
+  - `get_sales_summary` by month (no range), by product `{limit: 20}`, and by customer `{limit: 20}`;
+  - `open_order_form {}`.
+- **G-T2, the worst case:** the Bulk company's `open_order_form` returns exactly 200 customers and 200 products with `truncated: true`, and is still under 130 KB. That shows the 200 limit really bounds the payload. `list_orders {limit: 25}` there also stays under the cap.
+- **G-T3, the text fallback:** for each of the three widget tools, `content[0]` is a non-empty `text` block that carries the data itself, not just "see the widget":
+  - the list_orders text contains an order number;
+  - the get_sales_summary text contains "revenue" and a month;
+  - the open_order_form text contains a customer email.
+  - For clients that show no widget.
+- **Target: 259 + 3 = 262 tests in 36 files.**
+
+## New `.github/workflows/step-09-retrieval.yml` (repo root): the full text
+It's the same job as step 08, pointed at step 09. CI has no Neon or Cloudflare, so it runs the checks that need no secrets:
+- `typecheck`, which now also builds the 3 widgets with Vite and type-checks them;
+- the offline retrieval eval.
+
+```yaml
+# Step 09: CI with no secrets, no database, no Cloudflare, no Neon.
+# typecheck also builds the 3 MCP Apps widgets (Vite) and type-checks them;
+# the retrieval question set runs with the test embedder (as in step 08).
+name: step-09 widgets and retrieval eval
+
+on:
+  push:
+    paths:
+      - "step-09-generative-ui-mcp-apps/**"
+      - ".github/workflows/step-09-retrieval.yml"
+  pull_request:
+    paths:
+      - "step-09-generative-ui-mcp-apps/**"
+      - ".github/workflows/step-09-retrieval.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  retrieval:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: step-09-generative-ui-mcp-apps
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-09-generative-ui-mcp-apps/package-lock.json
+      - run: npm ci
+      # Builds widgets/dist/*.html, runs wrangler types, then tsc for the Worker and the widgets.
+      - run: npm run typecheck
+      # Exits non-zero if found or abstained drops below evals/baseline.json,
+      # if THRESHOLD changed without re-measuring, or if there is no baseline.
+      - run: npm run eval:retrieval:offline
+```
+
+- **Honest limit:** I can't run GitHub Actions from here. It's proven only when you push and the workflow goes green on github.com. Locally, I'll run the same two commands it runs.
+
+## Verification (the learner said every approval is "haan")
+1. `npm run typecheck`.
+2. `npm run eval:retrieval:offline` (the same command CI runs).
+3. `npx vitest run test/widgets-payload.test.ts`, unfiltered: **prediction 3/3**, and I'll report the measured sizes.
+4. The full `npm test` in the background, with the filter. **Prediction: 262/262 in 36 files.**
+5. Add the RESULT to `phase-G-plan.txt` and the scratchpad copy, list the files to commit, then STOP.
+- Never: git writes, deploy, secret put, create, `--remote`, neonctl, or reading `.dev.vars` or `.env.*`.
+
+---------------------------------------------------------------------------
+## RESULT (2026-12-10, measured)
+- `npm run typecheck`: clean (exit 0). It builds the 3 widgets first.
+- `npm run eval:retrieval:offline`: exit 0, "Not worse than the baseline (found 2, abstained 2 at 0.62)". These are the same 2 commands the CI workflow runs.
+- `test/widgets-payload.test.ts` alone: **3/3**, as predicted. The `[report]` byte sizes were NOT printed: the known quirk where console.log inside workerd tests isn't shown. So the tests prove "under 130 KB", but exact sizes aren't recorded yet.
+- Full `npm test`: **Test Files 36 passed (36), Tests 262 passed (262)**, Duration 1033.85s. Prediction 262/262 in 36 files: met.
+- `.github/workflows/step-09-retrieval.yml` is written but NOT yet run on GitHub. It's proven only when the learner pushes and it goes green on github.com.
