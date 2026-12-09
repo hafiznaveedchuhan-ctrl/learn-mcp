@@ -1,0 +1,143 @@
+# Step 09, Phase B: widget build setup (plan only; saved as phase-B-plan.txt after "haan")
+
+## Context
+Phase A is committed (53b96a8, merged with upstream as 8da6be0): 243/243 tests. I re-read the upstream changes:
+- **Step 09 README:** the 15 practice questions and an optional video. The build prompts and the checklist are unchanged.
+- **AGENTS.md:** RANKING.md and a new practice-question count. No change to the stack or to widgets.
+
+Phase B builds only the PIPELINE: React widgets become one self-contained HTML file each, which the Worker imports as a string. A tiny placeholder widget proves it works. The real OrdersTable comes in Phase C. **No MCP tool or resource changes in B**, so all 15 tools stay exactly as they are.
+
+**Rules, unchanged:**
+- No git writes.
+- No deploy, secret, create or `--remote`.
+- No reading `.env*` or `.dev.vars`.
+- One command at a time, each after your "haan".
+
+---------------------------------------------------------------------------
+## B1. Exact versions: read-only `npm view` output, run 2026-12-09
+
+| Package | Latest | **Pin** | Why |
+|---|---|---|---|
+| @modelcontextprotocol/ext-apps | 2.0.4 | **2.0.4** | Peers: zod ^4.2.0, react and react-dom ^17–19 (optional), core ^2.0.0, client ^2.0.0, server ^2.0.0 (optional). Its only dependency is @standard-schema/spec. Node >=20. |
+| @modelcontextprotocol/core | 2.5.0 | **2.4.0** | Installed `server@2.4.0` depends on `core` **2.4.0 exactly**. Pinning 2.5.0 would add a second copy of core. |
+| @modelcontextprotocol/client | 2.5.0 | **2.4.0** | `client@2.5.0` depends on `core` 2.5.0 exactly, so it would also mean two cores. `client@2.4.0` (checked with npm view) depends on `core` 2.4.0, so we keep one copy. |
+| react / react-dom | 19.3.1 | **19.3.1** | react-dom's peer is react ^19.3.1. |
+| vite | 8.4.2 | **8.4.0** | 8.4.0 is already installed: vitest 5.1.2 and agents 0.34.1 use it (deduped). The same version means no second Vite. @vitejs/plugin-react needs vite ^8. |
+| @vitejs/plugin-react | 6.3.1 | **6.3.1** | Peer vite ^8.0.0. Its other peers (babel and the react compiler) are optional and not used. |
+| vite-plugin-singlefile | 2.3.4 | **2.3.4** | Peer vite ^5–^8. Its `rollup` peer is **optional** (peerDependenciesMeta), so Rollup isn't installed; Vite 8 uses Rolldown. |
+| @types/react | 19.3.3 | **19.3.3** | |
+| @types/react-dom | 19.3.0 | **19.3.0** | Peer @types/react ^19.3.0. |
+
+- **Runtime dependencies:** ext-apps, core, client, react, react-dom.
+- **Dev dependencies:** vite, @vitejs/plugin-react, vite-plugin-singlefile, @types/react, @types/react-dom.
+- **Exact pins** (no ^), the same as every other pin in this step.
+
+**Proof that no SDK v1 gets in:**
+- `ext-apps` 2.0.4 lists no `@modelcontextprotocol/sdk` in its dependencies or peers (from npm view).
+- After the install:
+  - `npm ls @modelcontextprotocol/sdk` must print `(empty)`;
+  - `npm ls @modelcontextprotocol/core` must show **one** version, 2.4.0, deduped;
+  - `npm ls vite` must show one 8.4.0.
+
+Before the install, `npm ls @modelcontextprotocol/sdk` already gives `(empty)`.
+
+---------------------------------------------------------------------------
+## B2. Folder layout
+```
+widgets/
+  tsconfig.json              # widget-only TypeScript (DOM), see B3
+  vite.config.ts             # React + singlefile; root = one widget folder at a time
+  build.ts                   # node widgets/build.ts: builds EVERY widgets/src/<name>/ folder
+  src/
+    shared/                  # (Phase C+) theme helper, shared types
+    pipeline-check/          # B's placeholder ONLY
+      index.html             # <div id="root">, <script type="module" src="./main.tsx">
+      main.tsx               # React: new App(...) from ext-apps, connect(), shows "Widget pipeline OK" and the tool result's text
+  dist/                      # git-ignored (root .gitignore has dist/)
+    pipeline-check.html      # ONE self-contained file: JS + CSS inlined
+```
+
+**How `build.ts` works:**
+- It lists `widgets/src/*/` folders that contain an `index.html`, skipping `shared`.
+- For each folder it calls Vite's `build()` once, with `root` set to that folder and `vite-plugin-singlefile`, so all JS and CSS end up inline in one HTML file. Singlefile needs one entry per build, which is why it builds one folder at a time.
+- It writes each result to `widgets/dist/<name>.html` and prints each file's name and size.
+- It runs with `node widgets/build.ts`: type stripping, the same as `scripts/*.ts`, with no new runner.
+
+**The placeholder widget:**
+- It uses only the standard ext-apps `App` (`import { App } from "@modelcontextprotocol/ext-apps"`).
+- Text appears through React's normal rendering only, never `innerHTML`.
+- Colours use the host's CSS variables with fallbacks, for example `var(--color-text-primary, CanvasText)`, on a transparent background. Nothing is hard-coded white.
+
+---------------------------------------------------------------------------
+## B3. A separate tsconfig for the widgets
+- **`widgets/tsconfig.json`:** `lib: ["ES2024","DOM","DOM.Iterable"]`, `jsx: "react-jsx"`, `types: []`, `moduleResolution: "bundler"`, `strict`, `noEmit`, `noUncheckedIndexedAccess`, `include: ["src/**/*", "vite.config.ts", "build.ts"]`. It has **no** Workers types.
+- **Root `tsconfig.json`:** unchanged apart from adding `src/html.d.ts` (B4). Its `include` already leaves out `widgets/`, so the Worker stays Workers-only, with no DOM types.
+- **`typecheck`** runs both projects: `tsc` and `tsc -p widgets/tsconfig.json`.
+
+---------------------------------------------------------------------------
+## B4. How the Worker gets the HTML as a string (no filesystem at runtime)
+- **Wrangler 4.169.0's `DEFAULT_MODULE_RULES`** include `{ type: "Text", globs: ["**/*.txt","**/*.html","**/*.sql"] }`. I read this in the installed `node_modules/wrangler/wrangler-dist/cli.js`. So `import html from "../widgets/dist/pipeline-check.html"` gets bundled into the Worker as a string at deploy time. **No `rules` change in wrangler.jsonc is needed.**
+- **The Vitest Workers pool** has the same default rule (in the installed `@cloudflare/vitest-plugin/dist/pool/local-env-*.mjs`, `type: "Text"`, `"**/*.html"`). So a test file inside the Workers runtime can import the same HTML.
+- **`src/html.d.ts`:** `declare module "*.html" { const html: string; export default html; }`.
+- **In Phase B only a TEST imports the HTML** (test B-T4), which proves the module rule in workerd. The server first imports a widget in Phase C, through `registerAppResource` with `RESOURCE_MIME_TYPE`.
+
+---------------------------------------------------------------------------
+## B5. package.json scripts
+
+| Script | Value |
+|---|---|
+| `build:widgets` | `node widgets/build.ts` |
+| `typecheck` | `npm run build:widgets && wrangler types && tsc && tsc -p widgets/tsconfig.json` |
+| `test` | `npm run build:widgets && vitest run` |
+| `deploy` | `npm run build:widgets && wrangler deploy` |
+| `dev` | unchanged for now (Phase C adds the build to it) |
+
+`widgets/dist/` stays git-ignored by the root `.gitignore` (`dist/`), so a clean clone builds the widgets on its first typecheck, test or deploy.
+
+---------------------------------------------------------------------------
+## B6. Tests: new file `test/widgets-build.test.ts`, 4 tests
+
+| # | Test | Runs where |
+|---|---|---|
+| B-T1 | Every `widgets/src/<name>/` folder has a built `widgets/dist/<name>.html`, which isn't empty and contains `<html` | Node side: `node:fs` with `import.meta.dirname`. If that's unavailable inside the Workers pool, it gets the same text from B-T4's import. |
+| B-T2 | **No external loads:** no `<script src=…>`, no `<link href=…>`, and no `src=`/`href=` value starting with `http://`, `https://` or `//`. Every script is inline. | on the built text |
+| B-T3 | **Size cap: each built widget is ≤ 600 KB** (614,400 bytes). The real size is printed as a `[report]` line. | on the built text |
+| B-T4 | **The Worker module rule:** `import html from "../widgets/dist/pipeline-check.html"` in the Workers runtime gives a string that contains `Widget pipeline OK` | Workers pool (workerd) |
+
+**Why 600 KB:** React 19 and react-dom (about 190 KB minified) plus ext-apps' App, with its client, core and zod, come to an estimated 350–450 KB. Nothing is measured yet: B reports the real size, and if it is well under, I'll propose lowering the cap to the measured size plus 25%.
+
+The cap is on the **widget file**. The ~130 KB cap in the skill's payload-budgeting.md is for **tool results**; that test is Phase G's.
+
+**Target: 243 + 4 = 247 tests in 31 files.**
+
+---------------------------------------------------------------------------
+## B7. Order of work (each command after a "haan")
+1. Write: `widgets/` (tsconfig, vite.config.ts, build.ts, src/pipeline-check/), `src/html.d.ts`, `test/widgets-build.test.ts`, and the package.json scripts and pins. I show you the package.json diff first.
+2. `npm install` (it installs exactly the pins in package.json).
+3. `npm ls @modelcontextprotocol/sdk` (must be empty), `npm ls @modelcontextprotocol/core` (one 2.4.0) and `npm ls vite` (one 8.4.0). I show you the output.
+4. `npm run build:widgets`: it prints `pipeline-check.html` and its size.
+5. `npm run typecheck`: both tsc projects clean.
+6. The full `npm test` in the background, with the filter. **Prediction: 247/247 in 31 files.**
+
+Then STOP so you can commit.
+
+## Exit gate
+- build:widgets OK, with `widgets/dist/pipeline-check.html` self-contained;
+- typecheck clean;
+- 247/247;
+- `npm ls` shows no SDK v1 and one core;
+- no change to `src/server.ts` or any tool.
+
+## Files: new or changed
+- **New:** `widgets/tsconfig.json`, `widgets/vite.config.ts`, `widgets/build.ts`, `widgets/src/pipeline-check/index.html`, `widgets/src/pipeline-check/main.tsx`, `src/html.d.ts`, `test/widgets-build.test.ts`, `phase-B-plan.txt`
+- **Changed:** `package.json`, `package-lock.json`, `tsconfig.json` (only if `src/html.d.ts` needs listing; it's already under `src/**/*.ts`)
+- **Not committed:** `widgets/dist/` (git-ignored)
+
+## RESULT 2026-12-09
+- npm install done (the same 4 high vulnerabilities and 3 blocked install scripts as Phase A).
+- npm ls: @modelcontextprotocol/sdk (empty); core is one copy, 2.4.0, deduped; vite is one copy, 8.4.0, deduped.
+- build:widgets: widgets/dist/pipeline-check.html is 454,397 bytes (cap 614,400). The cap stays 600 KB until OrdersTable is measured in Phase C.
+- typecheck clean (Worker and widgets).
+- npm test: 247/247 in 31 files, 994 s.
+- Side effect: wrangler types now writes the 3 CLOUDFLARE_HYPERDRIVE_LOCAL_* variable NAMES (never values) into worker-configuration.d.ts, because .env.local exists here. Checked: 0 postgresql:// and 0 neon.tech in the file.
+- Phase B exit gate met. src/server.ts and the tools are unchanged.
