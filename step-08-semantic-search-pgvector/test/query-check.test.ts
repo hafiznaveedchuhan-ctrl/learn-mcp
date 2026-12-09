@@ -55,6 +55,18 @@ describe("query check: every business statement is tied to the company ($1)", ()
     });
   });
 
+  it("PLANTED BUG (step 08): the policy search joining documents on document_id only is flagged", () => {
+    // Joining on org_id to a tied table is enough on its own, so the bug is
+    // BOTH: the join drops org_id AND the d.org_id = $1 filter is gone.
+    const sql = QUERIES.searchPolicyPassages.replace("d.org_id = p.org_id AND ", "").replace("AND d.org_id = $1 ", "");
+    expect(sql).not.toContain("d.org_id"); // the bug really is planted
+    expect(checkQueries({ searchPolicyPassages: sql }, businessTables)).toEqual({
+      searchPolicyPassages: [
+        "public.policy_documents (alias d) is not tied to $1: add d.org_id = $1, or join it on org_id to a table that is",
+      ],
+    });
+  });
+
   it("also flags a joined table that is never tied to the company", () => {
     const sql = `SELECT o.order_number, c.name
                  FROM public.orders o JOIN public.customers c ON c.customer_id = o.customer_id

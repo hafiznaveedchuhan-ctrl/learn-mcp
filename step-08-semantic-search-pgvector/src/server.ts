@@ -19,6 +19,8 @@ import {
   listOrders,
   salesSummary,
 } from "./sales";
+import { selectEmbedder } from "./embed";
+import { ABSTAIN_MESSAGE, MAX_PASSAGES, NO_MATCH_MESSAGE, THRESHOLD, findProducts, searchPolicies } from "./search";
 import { forTenant, tenantLog } from "./tenant";
 import { asUserData } from "./user-data";
 
@@ -53,6 +55,9 @@ export function createServer(): McpServer {
   registerUpdateCompanySettings(server);
   registerInviteMember(server);
   registerRemoveMember(server);
+  // Step 08, Phase D: search by meaning.
+  registerSearchSalesPolicy(server);
+  registerFindProducts(server);
   return server;
 }
 
@@ -738,6 +743,178 @@ function registerRemoveMember(server: McpServer): void {
       }
       const text = `Removed ${removed.email} (${removed.role}) from your company. Their next call is refused.`;
       return { content: [{ type: "text", text }], structuredContent: { removed: removed.email, role: removed.role } };
+    },
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Step 08, Phase D: search by meaning (README prompt 5; src/search.ts).
+// The text is embedded FIRST, outside the transaction (no pooled connection is
+// held while Workers AI answers), then one forTenant() query runs with the
+// company from the verified token. The user's text is never logged.
+// ---------------------------------------------------------------------------
+
+/**
+ * Embeds one text with the server's embedder, or returns undefined. A failure
+ * (or a missing AI binding) is logged with the company and tool only.
+ */
+async function embedOne(tool: string, text: string, ctx: CallContext): Promise<{ vector: number[]; model: string } | undefined> {
+  try {
+    const embedder = selectEmbedder(env);
+    const [vector] = await embedder.embed([text]);
+    return vector ? { vector, model: embedder.model } : undefined;
+  } catch {
+    tenantLog(ctx, `${tool} failed: embedding`);
+    return undefined;
+  }
+}
+
+/** The fixed answer when embedding failed: nothing echoed. */
+const searchUnavailable = (tool: string) => toolError(`${tool} could not search right now. Try again in a moment.`);
+
+/** One input text: trimmed, with clear limits. */
+const searchText = (what: string, max: number) =>
+  z
+    .string()
+    .trim()
+    .min(3, `${what} must be at least 3 characters`)
+    .max(max, `${what} must be at most ${max} characters`);
+
+function registerSearchSalesPolicy(server: McpServer): void {
+  server.registerTool(
+    "search_sales_policy",
+    {
+      title: "Search my company's sales policies",
+      description:
+        "Search the signed-in user's company sales policies (discounts, returns, credit terms) by meaning, and return " +
+        `up to ${MAX_PASSAGES} matching rules, each with its document, line number and similarity (0 to 1). Answer ONLY ` +
+        "from the returned rules and cite each one you use as (document, line), for example (discounts, line 2). " +
+        "If abstained is true, tell the user the company's policies don't cover the question; do not guess and do " +
+        "not answer from general knowledge. Ask in plain words; no SQL, no ids.",
+      inputSchema: z.strictObject({
+        question: searchText("question", 500).describe(
+          "The user's question in their own words, for example 'can I give a new customer a discount?'",
+        ),
+      }),
+      outputSchema: z.object({
+        abstained: z.boolean(),
+        message: z.string().nullable(),
+        threshold: z.number(),
+        passages: z
+          .array(
+            z.object({
+              document_id: z.string(),
+              title: z.string(),
+              line: z.number().int(),
+              content: z.string(),
+              similarity: z.number(),
+            }),
+          )
+          .max(MAX_PASSAGES),
+      }),
+      // Reads only this server's database; Workers AI is this server's own
+      // embedding service, not the outside world (openWorldHint false).
+      annotations: READ_ONLY,
+    },
+    async ({ question }, ctx) => {
+      requireIdentity(ctx); // the company comes ONLY from the verified token (forTenant reads it)
+      const embedded = await embedOne("search_sales_policy", question, ctx);
+      if (!embedded) return searchUnavailable("search_sales_policy");
+
+      let passages;
+      try {
+        passages = await forTenant(ctx, (db) => searchPolicies(db, embedded.vector, embedded.model));
+      } catch (error) {
+        return databaseError("search_sales_policy", error, ctx);
+      }
+
+      if (passages.length === 0) {
+        // The SAME bytes for every abstention, whatever the question.
+        return {
+          content: [{ type: "text", text: `search_sales_policy: abstained. ${ABSTAIN_MESSAGE}` }],
+          structuredContent: { abstained: true, message: ABSTAIN_MESSAGE, threshold: THRESHOLD, passages: [] },
+        };
+      }
+      const lines = [
+        `search_sales_policy: ${passages.length} rule(s). Cite each as (document, line). ${USER_DATA_NOTE}`,
+        ...passages.map((p) => `- ${p.document_id}, line ${p.line} (similarity ${p.similarity}): ${asUserData(p.content)}`),
+      ];
+      return {
+        content: [{ type: "text", text: lines.join("\n") }],
+        structuredContent: { abstained: false, message: null, threshold: THRESHOLD, passages },
+      };
+    },
+  );
+}
+
+function registerFindProducts(server: McpServer): void {
+  server.registerTool(
+    "find_products",
+    {
+      title: "Find products by description",
+      description:
+        "Find products in the signed-in user's company catalog whose description matches what the user describes, " +
+        "by meaning (for example 'something to keep drinks cold'). Returns up to limit products (1 to 10, default 5), " +
+        "closest first, each with name, category, price, description and similarity (0 to 1). Only suggest products " +
+        "it returns; if found is 0, tell the user nothing in the catalog matches. For sales numbers use get_sales_summary.",
+      inputSchema: z.strictObject({
+        description: searchText("description", 300).describe("What the user is looking for, in their own words."),
+        limit: z
+          .number()
+          .int("limit must be a whole number from 1 to 10")
+          .min(1, "limit must be from 1 to 10")
+          .max(10, "limit must be from 1 to 10")
+          .optional()
+          .describe("How many products at most, 1 to 10. Defaults to 5."),
+      }),
+      outputSchema: z.object({
+        found: z.number().int(),
+        message: z.string().nullable(),
+        threshold: z.number(),
+        products: z
+          .array(
+            z.object({
+              name: z.string(),
+              category: z.string(),
+              price: z.number(),
+              description: z.string(),
+              similarity: z.number(),
+            }),
+          )
+          .max(10),
+      }),
+      annotations: READ_ONLY,
+    },
+    async ({ description, limit }, ctx) => {
+      requireIdentity(ctx); // the company comes ONLY from the verified token (forTenant reads it)
+      const embedded = await embedOne("find_products", description, ctx);
+      if (!embedded) return searchUnavailable("find_products");
+
+      let products;
+      try {
+        products = await forTenant(ctx, (db) => findProducts(db, embedded.vector, embedded.model, limit ?? 5));
+      } catch (error) {
+        return databaseError("find_products", error, ctx);
+      }
+
+      if (products.length === 0) {
+        // The SAME bytes for every no-match, whatever the description.
+        return {
+          content: [{ type: "text", text: `find_products: no match. ${NO_MATCH_MESSAGE}` }],
+          structuredContent: { found: 0, message: NO_MATCH_MESSAGE, threshold: THRESHOLD, products: [] },
+        };
+      }
+      const lines = [
+        `find_products: ${products.length} product(s), closest first. ${USER_DATA_NOTE}`,
+        ...products.map(
+          (p) =>
+            `- ${asUserData(p.name)} (${asUserData(p.category)}, price ${p.price}, similarity ${p.similarity}): ${asUserData(p.description)}`,
+        ),
+      ];
+      return {
+        content: [{ type: "text", text: lines.join("\n") }],
+        structuredContent: { found: products.length, message: null, threshold: THRESHOLD, products },
+      };
     },
   );
 }

@@ -82,7 +82,7 @@ beforeAll(async () => {
 });
 
 describe("tools/list", () => {
-  it("lists exactly the twelve tools; only the four writers are not read-only, and none takes SQL, a company or a user", async () => {
+  it("lists exactly the fourteen tools; only the four writers are not read-only, and none takes SQL, a company or a user", async () => {
     const res = await mcpRequest<{
       tools: Array<{ name: string; annotations?: { readOnlyHint?: boolean }; inputSchema: { properties?: Record<string, unknown> } }>;
     }>(known.token, "tools/list", {});
@@ -92,6 +92,7 @@ describe("tools/list", () => {
       "compare_designs",
       "create_order",
       "describe_schema",
+      "find_products", // step 08, Phase D
       "get_company_settings", // step 07, Phase E
       "get_sales_summary",
       "invite_member", // step 07, Phase E
@@ -99,6 +100,7 @@ describe("tools/list", () => {
       "list_my_companies", // step 07, Phase E
       "list_orders",
       "remove_member", // step 07, Phase E
+      "search_sales_policy", // step 08, Phase D
       "update_company_settings", // step 07, Phase E
     ]);
     const writers = ["create_order", "update_company_settings", "invite_member", "remove_member"];

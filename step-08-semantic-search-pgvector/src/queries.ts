@@ -274,6 +274,33 @@ export const QUERIES = {
       updated_at              = now()
     RETURNING currency, fiscal_year_start_month::int AS fiscal_year_start_month,
               sales_threshold::float8 AS sales_threshold, updated_at::text AS updated_at`,
+
+  // --- Search by meaning (step 08, Phase D; db/migrations/0009 and 0010) -----
+  // Params: $1 org, $2 the question's vector as "[...]", $3 the embedder's
+  // model id. Only passages stored with the SAME model are compared (a vector
+  // from another model is not comparable). <=> is cosine distance, so
+  // similarity = 1 - distance. The three closest; the threshold is applied in
+  // src/search.ts. Ties broken by document and line, so results are stable.
+  searchPolicyPassages: `
+    SELECT p.document_id, d.title, p.line, p.content,
+           1 - (p.embedding <=> $2::vector) AS similarity
+    FROM public.policy_passages p
+    JOIN public.policy_documents d ON d.org_id = p.org_id AND d.document_id = p.document_id
+    WHERE p.org_id = $1 AND d.org_id = $1 AND d.embedding_model = $3
+    ORDER BY p.embedding <=> $2::vector, p.document_id, p.line
+    LIMIT 3`,
+
+  // Params: $1 org, $2 the description's vector, $3 model id, $4 limit (1..10).
+  findProductsByDescription: `
+    SELECT p.name, c.name AS category, p.price::float8 AS price, p.description,
+           1 - (p.description_embedding <=> $2::vector) AS similarity
+    FROM public.products p
+    JOIN public.categories c ON c.org_id = p.org_id AND c.category_id = p.category_id
+    WHERE p.org_id = $1 AND c.org_id = $1
+      AND p.description_embedding IS NOT NULL
+      AND p.description_embedding_model = $3
+    ORDER BY p.description_embedding <=> $2::vector, p.name
+    LIMIT $4`,
 } as const;
 
 export type QueryName = keyof typeof QUERIES;

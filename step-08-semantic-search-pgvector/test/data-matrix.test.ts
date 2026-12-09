@@ -265,6 +265,10 @@ describe("data matrix: every tool, called with company A's token", () => {
       // Step 07, Phase E: the read tools for the company's settings and companies.
       ["get_company_settings", {}],
       ["list_my_companies", {}],
+      // Step 08, Phase D: search by meaning. B holds the same sentences with its
+      // own marker, so a leak would rank B's twin as high as A's row.
+      ["search_sales_policy", { question: "Orders over 10 cartons get 5 percent off." }],
+      ["find_products", { description: "long grain rice in a 5 kg bag" }],
     ];
     const results: ToolResult[] = [];
     for (const [tool, args] of calls) {

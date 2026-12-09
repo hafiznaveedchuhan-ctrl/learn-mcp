@@ -1,10 +1,16 @@
 // Step 06: fixtures are inserted by the owner; the Worker's connector role can't write these tables.
 // Phase D: row-level security is forced, so the owner sets the company first (setTenant).
 import { SHARED_BINDING, type TenantBinding } from "../src/tenant-databases";
+import { testEmbed, TEST_EMBEDDER_MODEL } from "../src/test-embedder";
 import { withOwnerDb as withDb, setTenant } from "./owner-db";
 
-/** Step 08: a constant 1024-number vector for fixture passages (vector(1024), migration 0009). */
-const FIXTURE_VECTOR = `[${new Array<string>(1024).fill("0.5").join(",")}]`;
+/**
+ * Step 08, Phase D: fixture vectors are REAL test-embedder vectors (the same
+ * embedder the tools use in tests), so they rank like real rows. Two companies
+ * hold the same sentences, differing only by their marker word: if isolation
+ * ever broke, the other company's twin would rank just as high and show up.
+ */
+const fixtureVector = (text: string) => `[${testEmbed(text).join(",")}]`;
 
 /**
  * A small sales dataset whose answers are worked out BY HAND, inserted for one
@@ -34,9 +40,10 @@ export async function insertKnownCompany(
     { key: "beta", name: named("Beta Store"), email: `${slug}.beta@shop.example`, city: "Karachi" },
     { key: "gamma", name: named("Gamma Mart"), email: `${slug}.gamma@shop.example`, city: "Lahore" },
   ];
+  // Step 08, Phase D: each product has a description and its embedding.
   const products = [
-    { key: "rice", name: named("Rice"), category: "Grocery", price: 100 },
-    { key: "tea", name: named("Tea"), category: "Beverages", price: 60 },
+    { key: "rice", name: named("Rice"), category: "Grocery", price: 100, description: named("Long grain rice in a 5 kg bag.") },
+    { key: "tea", name: named("Tea"), category: "Beverages", price: 60, description: named("Loose black tea leaves in a 950 g pack.") },
   ];
   const lines = [
     { order: "K-0001", date: "2026-09-10", customer: "alpha", line: 1, product: "rice", qty: 2, price: 100 },
@@ -62,8 +69,9 @@ export async function insertKnownCompany(
       const productIds = new Map<string, string>();
       for (const p of products) {
         const { rows } = await c.query<{ id: string }>(
-          "INSERT INTO public.products (org_id, name, category_id, price) VALUES ($1, $2, $3, $4) RETURNING product_id AS id",
-          [orgId, p.name, categoryIds.get(p.category), p.price],
+          `INSERT INTO public.products (org_id, name, category_id, price, description, description_embedding, description_embedding_model)
+           VALUES ($1, $2, $3, $4, $5, $6::vector, $7) RETURNING product_id AS id`,
+          [orgId, p.name, categoryIds.get(p.category), p.price, p.description, fixtureVector(p.description), TEST_EMBEDDER_MODEL],
         );
         productIds.set(p.key, rows[0]!.id);
       }
@@ -104,15 +112,14 @@ export async function insertKnownCompany(
          VALUES ($1, 'USD', 1, $2) ON CONFLICT (org_id) DO NOTHING`,
         [orgId, 100 * scale],
       );
-      // Step 08, Phase B: one policy document with two passages (marker text,
-      // a constant vector), so the data matrix's CONTROL and the no-WHERE
-      // checks also see the company's own rows in policy_documents and
-      // policy_passages. The vector is not a real embedding: these tests check
-      // who can see a row, not how well it matches.
+      // Step 08, Phase B: one policy document with two passages (marker text),
+      // so the data matrix's CONTROL and the no-WHERE checks also see the
+      // company's own rows in policy_documents and policy_passages.
       // Phase C (0010): the document records the model of its vectors.
+      // Phase D: the vectors are real test-embedder vectors (fixtureVector).
       await c.query(
-        "INSERT INTO public.policy_documents (org_id, document_id, title, embedding_model) VALUES ($1, 'discounts', $2, 'test-hash-bow-v1') ON CONFLICT DO NOTHING",
-        [orgId, named("Discount policy")],
+        "INSERT INTO public.policy_documents (org_id, document_id, title, embedding_model) VALUES ($1, 'discounts', $2, $3) ON CONFLICT DO NOTHING",
+        [orgId, named("Discount policy"), TEST_EMBEDDER_MODEL],
       );
       for (const [line, content] of [
         [1, named("Orders over 10 cartons get 5 percent off.")],
@@ -120,7 +127,7 @@ export async function insertKnownCompany(
       ] as const) {
         await c.query(
           "INSERT INTO public.policy_passages (org_id, document_id, line, content, embedding) VALUES ($1, 'discounts', $2, $3, $4::vector) ON CONFLICT DO NOTHING",
-          [orgId, line, content, FIXTURE_VECTOR],
+          [orgId, line, content, fixtureVector(content)],
         );
       }
       await c.query("COMMIT");

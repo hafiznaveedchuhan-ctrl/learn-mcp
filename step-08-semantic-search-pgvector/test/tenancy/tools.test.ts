@@ -9,6 +9,7 @@
  *   T3 create_order with B's customer and B's product
  *   T4 people and settings (list_company_members, list_my_companies,
  *      get/update_company_settings, remove_member, invite_member)
+ *   T5 search by meaning (search_sales_policy, find_products), step 08 Phase D
  */
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
@@ -25,13 +26,14 @@ const refused = (res: RpcResult<ToolResult>) => res.error !== undefined || res.r
 const tool = (who: Company, name: string, args: Record<string, unknown> = {}) => callTool(who.admin.conn.token, name, args);
 
 describe("the tool list itself", () => {
-  it("is exactly the 12 tools this suite covers", async () => {
+  it("is exactly the 14 tools this suite covers", async () => {
     const res = await mcpRequest<{ tools: Array<{ name: string }> }>(c.karachi.admin.conn.token, "tools/list", {});
     expect((res.result?.tools ?? []).map((t) => t.name).sort()).toEqual([
       "answer_business_question",
       "compare_designs",
       "create_order",
       "describe_schema",
+      "find_products", // step 08, Phase D (T5)
       "get_company_settings",
       "get_sales_summary",
       "invite_member",
@@ -39,6 +41,7 @@ describe("the tool list itself", () => {
       "list_my_companies",
       "list_orders",
       "remove_member",
+      "search_sales_policy", // step 08, Phase D (T5)
       "update_company_settings",
     ]);
   });
@@ -183,5 +186,25 @@ describe.each(DIRECTIONS)("%s", (direction) => {
     const pointed = await tool(a, "invite_member", { email: "x@example.com", role: "member", organizationId: b.orgId });
     expect(refused(pointed)).toBe(true);
     expect(await invitationsOfB()).toBe(bInvBefore);
+  }, 120_000);
+
+  it("T5. search by meaning finds A's own twin rows and never B's (same sentences, other marker)", async () => {
+    const { a, b } = pair(c, direction);
+    // Both companies hold these exact sentences, each prefixed with its own
+    // marker (../sales-fixtures.ts). B's twin ranks as high as A's own row, so
+    // it would show up here if isolation ever broke.
+    const policy = await tool(a, "search_sales_policy", { question: "Orders over 10 cartons get 5 percent off." });
+    expect(policy.result?.isError, textOf(policy)).not.toBe(true);
+    expect(policy.result?.structuredContent?.abstained, textOf(policy)).toBe(false); // control
+    const passages = policy.result?.structuredContent?.passages as Array<{ document_id: string; line: number; content: string }>;
+    expect(passages[0]).toMatchObject({ document_id: "discounts", line: 1 });
+    expect(mentions(JSON.stringify(policy.result), a)).toBe(true);
+    expect(mentions(JSON.stringify(policy.result), b)).toBe(false);
+
+    const products = await tool(a, "find_products", { description: "long grain rice in a 5 kg bag" });
+    expect(products.result?.isError, textOf(products)).not.toBe(true);
+    const found = products.result?.structuredContent?.products as Array<{ name: string }>;
+    expect(found[0]?.name).toBe(a.productName); // control: A's own Rice comes first
+    expect(mentions(JSON.stringify(products.result), b)).toBe(false);
   }, 120_000);
 });
