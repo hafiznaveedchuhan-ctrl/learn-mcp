@@ -192,8 +192,10 @@ const cosine = (a: number[], b: number[]) => {
 
 /**
  * The same ranking as QUERIES.searchPolicyPassages, done in memory over the
- * parsed policy files: cosine similarity, closest first, ties by document and
- * line, top 3. No database, no network (with the test embedder).
+ * parsed policy files: cosine similarity, closest first, top 3. No database,
+ * no network (with the test embedder). Exact ties are broken here by document
+ * and line only so the printed report is stable; the SQL orders by distance
+ * alone (so HNSW can be used), and Q4 allows such near ties.
  */
 export async function evaluateOffline(
   set: QuestionSet,

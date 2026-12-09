@@ -280,17 +280,20 @@ export const QUERIES = {
   // model id. Only passages stored with the SAME model are compared (a vector
   // from another model is not comparable). <=> is cosine distance, so
   // similarity = 1 - distance. The three closest; the threshold is applied in
-  // src/search.ts. Ties broken by document and line, so results are stable.
+  // src/search.ts. ORDER BY the distance ONLY (Phase H): an extra tie-break
+  // column would stop an HNSW index (0011) from supplying the order. Exact
+  // ties are therefore returned in no fixed order.
   searchPolicyPassages: `
     SELECT p.document_id, d.title, p.line, p.content,
            1 - (p.embedding <=> $2::vector) AS similarity
     FROM public.policy_passages p
     JOIN public.policy_documents d ON d.org_id = p.org_id AND d.document_id = p.document_id
     WHERE p.org_id = $1 AND d.org_id = $1 AND d.embedding_model = $3
-    ORDER BY p.embedding <=> $2::vector, p.document_id, p.line
+    ORDER BY p.embedding <=> $2::vector
     LIMIT 3`,
 
   // Params: $1 org, $2 the description's vector, $3 model id, $4 limit (1..10).
+  // ORDER BY the distance only, for the same reason as above.
   findProductsByDescription: `
     SELECT p.name, c.name AS category, p.price::float8 AS price, p.description,
            1 - (p.description_embedding <=> $2::vector) AS similarity
@@ -299,7 +302,7 @@ export const QUERIES = {
     WHERE p.org_id = $1 AND c.org_id = $1
       AND p.description_embedding IS NOT NULL
       AND p.description_embedding_model = $3
-    ORDER BY p.description_embedding <=> $2::vector, p.name
+    ORDER BY p.description_embedding <=> $2::vector
     LIMIT $4`,
 
   // Step 08, Phase F: search by WORDS, for the eval's comparison with search

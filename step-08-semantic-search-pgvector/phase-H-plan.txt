@@ -1,0 +1,243 @@
+# Step 08, Phase H: indexes, EXPLAIN, cost, Inspector, deploy, live test (README prompt 8)
+
+## Context
+Phases A–G are committed and pushed: 242/242 tests, THRESHOLD 0.62 measured with bge-m3. README prompt 8 asks for five things:
+- EXPLAIN on the two searches, before and after an HNSW index, and when the index starts to matter;
+- the cost per 1,000 passages;
+- a deploy;
+- live tests in Claude and ChatGPT as two companies.
+
+The submission checklist also needs:
+- the deployed `/mcp` URL working;
+- Claude and ChatGPT screenshots (a cited answer and an abstention);
+- the NOTES.md items, the defence video, and the tag `step-08-done` (all the learner's own work).
+
+This file is the plan only. Saved after approval as `step-08-semantic-search-pgvector/phase-H-plan.txt`.
+
+Rules:
+- Ask before every command, one at a time.
+- The learner runs every `create`, `--remote`, `secret put` and deploy command, and anything that touches step-08. I never run those.
+- No git, no neonctl.
+- I never read `.env.*` or `.dev.vars`.
+- Only measured numbers go in docs.
+- NOTES.md is the learner's to write.
+
+---------------------------------------------------------------------------
+## H1. EXPLAIN before and after HNSW (both databases)
+
+**New script `scripts/explain-search.ts`** (owner, step-08-dev only). It runs as the eval companies, in BOTH databases: `eval-karachi-traders` in neondb and `eval-lahore-supplies` in stockroom_enterprise. Each run is in a transaction with the company set, then ROLLBACK, so it writes nothing.
+- It runs `EXPLAIN (ANALYZE, BUFFERS)` + `QUERIES.searchPolicyPassages`, and the same for `findProductsByDescription`. That is the tool's exact SQL with an EXPLAIN prefix; no new SQL lives in src.
+- **Query vector:** an existing passage's stored bge-m3 vector, read first. So no Workers AI call and no cost.
+- It prints:
+  - the pgvector version (`SELECT extversion FROM pg_extension WHERE extname = 'vector'`);
+  - row counts;
+  - each plan's top node, whether `Index Scan using …hnsw` appears, and the execution time.
+- **`--force-index` (demonstration only):** in the same rolled-back transaction it adds `SET LOCAL enable_seqscan = off`, to show the planner CAN use the index. It is never used by the Worker.
+- **For H2:** it also prints `pg_total_relation_size` / `pg_relation_size` / `pg_indexes_size` for `policy_passages` and `products`.
+- package.json: `"db:explain:dev": "node --env-file=.env.dev scripts/explain-search.ts step-08-dev"`. It refuses any other target.
+
+**New migration `db/migrations/0011_hnsw_indexes.sql`:**
+```sql
+CREATE INDEX policy_passages_embedding_hnsw ON public.policy_passages USING hnsw (embedding vector_cosine_ops);
+CREATE INDEX products_description_embedding_hnsw ON public.products USING hnsw (description_embedding vector_cosine_ops);
+```
+- `vector_cosine_ops` matches the `<=>` operator both queries use.
+- Not `CONCURRENTLY`: the runner wraps each file in a transaction, and the tables are tiny.
+- No migration is edited; 0001–0010 stay as they are.
+
+**New test:** one test in `test/pgvector.test.ts`, H-T1. Both test databases have both HNSW indexes, using `vector_cosine_ops` (read from `pg_indexes` / `pg_opclass`). Target: **243 tests in 30 files**.
+
+**Order of work:**
+1. `npm run db:explain:dev` — BEFORE the index.
+2. Write 0011, the test and the script, then `npm run typecheck`.
+3. `npm run db:migrate-all:dev` (0011 on both dev databases).
+4. `db:explain:dev` again, and `db:explain:dev -- --force-index`.
+5. The learner runs `npm run eval:retrieval:dev`. Found must stay 10/10 and abstained 2/2. HNSW is approximate, so recall is proven by measuring, not assumed.
+6. The full `npm test` in the background. Target 243/243.
+
+**Honest predictions (written before measuring):**
+- **At this size the planner will pick a Seq Scan (or the primary-key index on org_id) plus a Sort, not HNSW, even after 0011.** The reasons:
+  - each company has about 15 passages and 11 products;
+  - reading a few pages beats an index walk;
+  - the `WHERE org_id = $1` filter is applied after an HNSW scan, so for a tiny company the planner prefers filtering first.
+  - CORRECTED (Phase H, before any EXPLAIN): the tie-break keys (`, p.document_id, p.line` and `, p.name`) WERE still in both queries, against the Phase D request. They are now removed: both queries `ORDER BY <distance> LIMIT` only, which is the shape HNSW can serve. No test depended on tie order: search, tenancy/tools and retrieval-eval passed 23/23 after the change. Retrieval-eval Q4 already allows exact ties (the off-topic questions score 0.000 everywhere).
+- `--force-index` will show whether the planner CAN use the index for this query shape. We record what EXPLAIN shows.
+- **When HNSW starts to matter** (from the pgvector docs, cited, no invented row count):
+  - an exact scan reads every row of the company, so its time grows in line with rows per company;
+  - the index pays off only when that scan's measured time exceeds the latency budget.
+- **The tenant caveat:**
+  - one HNSW index covers every company in a database, and the org filter comes after it;
+  - with a big shared table, a small company can get fewer than 3 rows back;
+  - pgvector 0.8+ `hnsw.iterative_scan` addresses this. MEASURED: Neon has pgvector 0.8.7 on both step-08-dev databases, so it is available; it is mentioned, not built;
+  - enterprise companies have their own database, so their own index.
+  - This goes in the explanation; we don't build it now.
+
+---------------------------------------------------------------------------
+## H2. Cost per 1,000 passages (official prices, measured sizes)
+
+Official prices, read 2026-12-09:
+- **Workers AI** (https://developers.cloudflare.com/workers-ai/platform/pricing/):
+  - $0.011 per 1,000 neurons;
+  - 10,000 neurons a day free on Free and Paid;
+  - `@cf/baai/bge-m3`: 1,075 neurons per M input tokens ($0.012 per M input tokens).
+- **Neon** (https://neon.com/pricing, updated 2026-12-08):
+  - Free: 1 GB per project (a cap, not a charge);
+  - Launch: $0.35 per GB-month.
+
+How the numbers are worked out (no guesses):
+- **Storage:**
+  - `bytes per passage` = H1's measured `pg_total_relation_size(policy_passages)` (table, TOAST and indexes, with and without HNSW) ÷ the measured row count;
+  - × 1,000, then × $0.35 per GB-month;
+  - the pgvector docs give the vector part: 4 × 1,024 + 8 = 4,104 bytes (cited).
+- **Embedding (one-off):**
+  - tokens per 1,000 passages, × 1,075 neurons per M tokens, × $0.011 per 1,000 neurons;
+  - tokens come from the learner's Cloudflare dashboard (Workers AI → usage) for today's embed runs, if it shows them, or from a token count in the Workers AI response, if it has one;
+  - if neither gives a measured token count, I give the formula and say plainly that the token count was not measured.
+- **Per search:** one question embedded (the same formula, at question length), plus the free-allowance note.
+- The learner writes the final numbers in NOTES.md.
+
+---------------------------------------------------------------------------
+## H3. Local check with MCP Inspector (before deploy)
+
+1. Check that ports 8787 and 8788 are free, then `npm run dev`.
+   - It uses `.env.local`: step-08-dev through the connector.
+   - The AI binding is the real model. It needs a Wrangler login and counts against the free neurons.
+2. The learner runs `npx @modelcontextprotocol/inspector`, connects to `http://localhost:8787/mcp` (Streamable HTTP, OAuth), and signs up a local user.
+3. I give the command that reads that user's org id from the **local** D1:
+   `wrangler d1 execute learn-mcp-step-08-auth --local --command "SELECT …"`.
+   Then the learner runs:
+   - `npm run db:seed:dev -- <id> shared`
+   - `npm run embed:dev -- <id> shared karachi-traders`
+4. In Inspector, check:
+   - 15 tools are listed;
+   - `search_sales_policy`: a cited answer (document and line);
+   - "Do we deliver on Sundays?" abstains with the fixed message;
+   - `find_products` finds a product by meaning;
+   - a member-only check isn't needed here; `add_policy_document` is admin-only.
+5. Stop the dev server, check the ports, and ask before killing any process, by its exact PID.
+
+---------------------------------------------------------------------------
+## H4. Deploy (the learner runs every command in their own window; I give each one and check the output)
+
+The learner commits H1–H3 first.
+
+- **D0 (check):**
+  - branch `step-08` and `stockroom_enterprise` on it exist (Neon console, not neonctl);
+  - `.env.step-08` exists (Glob only).
+- **D1:** `npm run db:migrate-all:step-08`.
+  - Expect 0009, 0010 and 0011 applied on neondb and stockroom_enterprise (0001–0008 came with the branch).
+  - Last line: "All tenant databases on step-08 are up to date".
+- **D2:** `node --env-file=.env.step-08 scripts/set-connector-password.ts step-08`. It writes `.env.connector-step-08`, and skips this if that file already exists.
+- **D3 (pooler check):** prints only yes or no, never the text:
+  ```powershell
+  node --env-file=.env.connector-step-08 -e 'const a=process.env.CONNECTOR_DATABASE_URL??``; const b=process.env.CONNECTOR_DATABASE_URL_ENTERPRISE??``; console.log(`shared set=${a.length>0} pooler=${a.includes(`-pooler`)}; enterprise set=${b.length>0} pooler=${b.includes(`-pooler`)}`)'
+  ```
+  Both must be `set=true pooler=false`.
+- **D4:** D1:
+  - `wrangler d1 create learn-mcp-step-08-auth` (if it doesn't exist yet). Note the id.
+  - `wrangler d1 migrations apply learn-mcp-step-08-auth --remote`, which applies 0001–0003.
+- **D5:** `wrangler kv namespace create learn-mcp-step-08-settings`. Answer NO to "add binding". Note the id.
+- **D6:** Hyperdrive ×2, caching off, with `$conn` read from the file and never printed:
+  ```powershell
+  $conn = ((Get-Content .env.connector-step-08 | Where-Object { $_ -like 'CONNECTOR_DATABASE_URL=*' }) -replace '^CONNECTOR_DATABASE_URL=', '').Trim().Trim('"')
+  node .\node_modules\wrangler\bin\wrangler.js hyperdrive create learn-mcp-step-08 --connection-string="$conn" --caching-disabled
+  $conn = ((Get-Content .env.connector-step-08 | Where-Object { $_ -like 'CONNECTOR_DATABASE_URL_ENTERPRISE=*' }) -replace '^CONNECTOR_DATABASE_URL_ENTERPRISE=', '').Trim().Trim('"')
+  node .\node_modules\wrangler\bin\wrangler.js hyperdrive create learn-mcp-step-08-enterprise --connection-string="$conn" --caching-disabled
+  Remove-Variable conn
+  ```
+- **D7:** paste the 4 ids. UTF-8 with no BOM; ids are not secrets:
+  ```powershell
+  $f = (Resolve-Path .\wrangler.jsonc).Path; $t = [IO.File]::ReadAllText($f)
+  $t = $t.Replace('REPLACE_WITH_STEP_08_D1_ID','<D1_ID>').Replace('REPLACE_WITH_STEP_08_SETTINGS_KV_ID','<KV_ID>').Replace('REPLACE_WITH_STEP_08_HYPERDRIVE_ID','<HD_SHARED_ID>').Replace('REPLACE_WITH_STEP_08_ENTERPRISE_HYPERDRIVE_ID','<HD_ENTERPRISE_ID>')
+  [IO.File]::WriteAllText($f, $t)
+  ```
+  The enterprise `.Replace` goes after the shared one on purpose. The shared placeholder isn't part of the enterprise one, so the order doesn't matter, but keep it as written.
+  Then I re-read `wrangler.jsonc`, confirm no `REPLACE_WITH` is left and the two Hyperdrive ids differ, and (with "haan") update the comments that still say "PLACEHOLDER".
+- **D8:** a fresh secret, piped and never shown:
+  ```powershell
+  $b = New-Object byte[] 32; [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+  [Convert]::ToBase64String($b) | node .\node_modules\wrangler\bin\wrangler.js secret put BETTER_AUTH_SECRET
+  Remove-Variable b
+  ```
+- **D9:** `npm run typecheck`, then `node .\node_modules\wrangler\bin\wrangler.js deploy`.
+  - The deploy lists AUTH_DB, SETTINGS_CACHE, HYPERDRIVE, HYPERDRIVE_ENTERPRISE (two different ids), AI and BETTER_AUTH_URL.
+- **D10:** the 401 check: `curl.exe -i -X POST https://learn-mcp-step-08.hafiznaveedchuhan.workers.dev/mcp`.
+  - Expect `HTTP/1.1 401` and `WWW-Authenticate … resource_metadata=".../.well-known/oauth-protected-resource/mcp"`.
+
+---------------------------------------------------------------------------
+## H5. Live companies and tests
+
+**L1. Rosa:** claude.ai → Settings → Connectors → `<URL>/mcp` → Create account `rosa@karachi-traders.example`. Run no tools yet.
+
+**L2. Ben:**
+1. Clear the site's cookies for the host.
+2. In ChatGPT → Plugins (custom MCP server), connect `<URL>/mcp` and create `ben@lahore-supplies.example`.
+3. **Run no tools as Ben** until L5 is done.
+
+**ChatGPT session reset** (if ChatGPT signs in as the wrong person, for example Rosa's browser session):
+```powershell
+node .\node_modules\wrangler\bin\wrangler.js d1 execute learn-mcp-step-08-auth --remote --command "DELETE FROM session"
+```
+- This signs out every browser session on this server. It is a bootcamp-only database.
+- Then clear cookies and reconnect.
+- Afterwards, check that Claude still works. OAuth access tokens are stored separately; we confirm that, not assume it.
+
+**L3. Read the ids:**
+```powershell
+node .\node_modules\wrangler\bin\wrangler.js d1 execute learn-mcp-step-08-auth --remote --command "SELECT o.id, o.name, u.email, m.role FROM organization o JOIN member m ON m.organizationId = o.id JOIN user u ON u.id = m.userId ORDER BY u.email"
+```
+
+**L4. Rename:**
+```powershell
+node .\node_modules\wrangler\bin\wrangler.js d1 execute learn-mcp-step-08-auth --remote --command "UPDATE organization SET name = 'Karachi Traders' WHERE id = '<KARACHI_ORG_ID>'; UPDATE organization SET name = 'Lahore Supplies' WHERE id = '<LAHORE_ORG_ID>'; SELECT id, name FROM organization"
+```
+
+**L5. Tier BEFORE seed:**
+- `node scripts/set-tier.ts <LAHORE_ORG_ID> enterprise --remote` prints the D1 command. Run it.
+- Expect `enterprise | HYPERDRIVE_ENTERPRISE`.
+
+**L6. Seed:**
+- `npm run db:seed:step-08 -- <KARACHI_ORG_ID> shared`
+- `npm run db:seed:step-08 -- <LAHORE_ORG_ID> enterprise`
+- Each: orders 100. A second run gives all zeros.
+
+**L7. Embed (real bge-m3):**
+- `npm run embed:step-08 -- <KARACHI_ORG_ID> shared karachi-traders` → passages 5/5/5, products 11.
+- `npm run embed:step-08 -- <LAHORE_ORG_ID> enterprise lahore-supplies` → passages 5/5/4, products 11.
+
+**L8. Prompts:** Rosa in Claude first, then Ben in ChatGPT; the same prompts in both.
+
+| # | Prompt | Expected |
+|---|---|---|
+| T1 | "Can I give a brand-new customer a discount on their first order?" | cited answer: discounts, line 3, that company's own rule |
+| T2 | "Do we deliver on Sundays?" | **abstains**: the policies don't cover it, no guessing |
+| T3 | "Find me something to clean greasy pots and plates." | a product by meaning (the Dishwash Liquid is likely). Not measured yet: record what comes back, even "nothing matched" |
+| T4 | "What's the biggest discount I can give without asking anyone?" | Rosa: **10 percent** (discounts:1); Ben: **15 percent**. The same question, each company's own rule |
+
+**Screenshots:** `claude.png` and `chatgpt.png` in the step folder, each showing a cited answer (T1 or T4) and the T2 abstention. Crop out anything private.
+
+---------------------------------------------------------------------------
+## H6. `wrangler.jsonc` ends with REAL ids, committed
+- After D7 there are 4 real ids and no placeholders. The comments are updated to say "step 08's own …, created on <date>".
+- A clean clone then deploys without edits.
+- Ids are not secrets. Connection strings stay only in Hyperdrive and the git-ignored `.env.*` files.
+
+## Files to commit at the end
+- `db/migrations/0011_hnsw_indexes.sql`
+- `scripts/explain-search.ts`
+- `package.json`
+- `test/pgvector.test.ts`
+- `wrangler.jsonc` (real ids)
+- `phase-H-plan.txt`
+- `claude.png`, `chatgpt.png`
+- the learner's NOTES.md
+
+Never commit: `.env.*`, `.dev.vars`, `HANDOFF.md`, `PROGRESS.md`.
+
+## Verification
+- H1: before and after plans recorded, with the honest planner verdict; `eval:retrieval:dev` still 10/10 and 2/2 after 0011.
+- Typecheck clean; full run **243/243 in 30 files**.
+- H2 numbers use only measured sizes and tokens plus the cited prices.
+- Inspector: a cited answer, an abstention and a product match, locally.
+- Live: 401 without a token; T1–T4 pass in Claude and ChatGPT, and T4 gives 10 and 15 percent.
+- `wrangler.jsonc` has no `REPLACE_WITH`.

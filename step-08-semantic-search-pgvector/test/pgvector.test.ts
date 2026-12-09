@@ -10,6 +10,8 @@
  *   V4 demo-company: 11 products, 11 with a description, 0 embedded yet
  *   V5 as the CONNECTOR with NO company set and NO WHERE: 0 rows in the new
  *      tables and in products (with a control: demo-company set sees 11)
+ *   H-T1 (Phase H, 0011) both HNSW indexes exist in each database, on the
+ *      right column, with vector_cosine_ops (the <=> operator the searches use)
  */
 import type { Client } from "pg";
 import { describe, expect, it } from "vitest";
@@ -206,6 +208,40 @@ describe("migration 0009 on both tenant databases", () => {
       }, binding);
       expect(seen.counts, binding).toEqual({ "public.policy_documents": 0, "public.policy_passages": 0, "public.products": 0 });
       expect(seen.control, binding).toBe(11);
+    }
+  });
+
+  it("H-T1. (0011) both HNSW indexes exist in each database, with vector_cosine_ops", async () => {
+    for (const binding of BINDINGS) {
+      const rows = await withOwnerDb(
+        async (c) =>
+          (
+            await c.query<{ index: string; table: string; method: string; column: string; opclass: string }>(
+              `SELECT i.relname AS index, t.relname AS table, am.amname AS method,
+                      a.attname AS column, oc.opcname AS opclass
+                 FROM pg_index x
+                 JOIN pg_class i ON i.oid = x.indexrelid
+                 JOIN pg_class t ON t.oid = x.indrelid
+                 JOIN pg_namespace n ON n.oid = t.relnamespace
+                 JOIN pg_am am ON am.oid = i.relam
+                 JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = x.indkey[0]
+                 JOIN pg_opclass oc ON oc.oid = x.indclass[0]
+                WHERE n.nspname = 'public' AND am.amname = 'hnsw'
+                ORDER BY i.relname`,
+            )
+          ).rows,
+        binding,
+      );
+      expect(rows, binding).toEqual([
+        { index: "policy_passages_embedding_hnsw", table: "policy_passages", method: "hnsw", column: "embedding", opclass: "vector_cosine_ops" },
+        {
+          index: "products_description_embedding_hnsw",
+          table: "products",
+          method: "hnsw",
+          column: "description_embedding",
+          opclass: "vector_cosine_ops",
+        },
+      ]);
     }
   });
 });

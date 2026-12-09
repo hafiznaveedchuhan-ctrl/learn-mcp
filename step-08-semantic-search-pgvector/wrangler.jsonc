@@ -48,7 +48,7 @@
 	"hyperdrive": [
 		{
 			"binding": "HYPERDRIVE",
-			"id": "REPLACE_WITH_STEP_08_HYPERDRIVE_ID"
+			"id": "a5a021895353472aa1edf33d29135f5c"
 		},
 		// Since step 07, the enterprise tier: Lahore Supplies' OWN database
 		// (stockroom_enterprise on branch step-08), with its own config, also
@@ -58,7 +58,7 @@
 		// Local dev: CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE in .env.local.
 		{
 			"binding": "HYPERDRIVE_ENTERPRISE",
-			"id": "REPLACE_WITH_STEP_08_ENTERPRISE_HYPERDRIVE_ID"
+			"id": "a9b268839adc4728b5ab519e6416a4cd"
 		}
 	],
 	// Better Auth's database (users, sessions, OAuth clients, companies, members).
@@ -69,7 +69,7 @@
 		{
 			"binding": "AUTH_DB",
 			"database_name": "learn-mcp-step-08-auth",
-			"database_id": "REPLACE_WITH_STEP_08_D1_ID"
+			"database_id": "be37c906-1e3c-4273-b2fc-53127f62e3cb"
 		}
 	],
 	// Since step 07, Phase E: a short-lived cache of each company's settings (the
@@ -80,7 +80,7 @@
 	"kv_namespaces": [
 		{
 			"binding": "SETTINGS_CACHE",
-			"id": "REPLACE_WITH_STEP_08_SETTINGS_KV_ID"
+			"id": "c4259121588d43c1a48b30191e1d3e40"
 		}
 	],
 	// Step 08, Phase C: Workers AI, for bge-m3 embeddings (src/embed.ts). It has
