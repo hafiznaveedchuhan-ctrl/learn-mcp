@@ -105,7 +105,11 @@ describe("migration 0009 on both tenant databases", () => {
         try {
           const org = `vectorshape${binding.toLowerCase()}`;
           await setTenant(c, org);
-          await c.query("INSERT INTO public.policy_documents (org_id, document_id, title) VALUES ($1, 'shape-check', 'Shape check')", [org]);
+          // Phase C (0010): a document records the model of its vectors.
+          await c.query(
+            "INSERT INTO public.policy_documents (org_id, document_id, title, embedding_model) VALUES ($1, 'shape-check', 'Shape check', 'test-hash-bow-v1')",
+            [org],
+          );
           const insert = (vector: string) =>
             attempt(
               c,
@@ -145,6 +149,40 @@ describe("migration 0009 on both tenant databases", () => {
         binding,
       );
       expect(counts, binding).toEqual({ products: 11, described: 11, embedded: 0 });
+    }
+  });
+
+  it("V6. (0010) every vector records its model: a document needs one, and a product embedding never comes without it", async () => {
+    for (const binding of BINDINGS) {
+      const outcome = await withOwnerDb(async (c) => {
+        await c.query("BEGIN");
+        try {
+          const org = `vectormodel${binding.toLowerCase()}`;
+          await setTenant(c, org);
+          const noModel = await attempt(c, "INSERT INTO public.policy_documents (org_id, document_id, title) VALUES ($1, 'no-model', 'No model')", [org]);
+          const withModel = await attempt(
+            c,
+            "INSERT INTO public.policy_documents (org_id, document_id, title, embedding_model) VALUES ($1, 'with-model', 'With model', 'test-hash-bow-v1')",
+            [org],
+          );
+          await setTenant(c, "demo-company");
+          const update = (sql: string) => attempt(c, sql, [vectorLiteral(1024)]);
+          const vectorOnly = await update(
+            "UPDATE public.products SET description_embedding = $1::vector WHERE org_id = 'demo-company' AND name = 'Chickpeas 1kg'",
+          );
+          const both = await update(
+            "UPDATE public.products SET description_embedding = $1::vector, description_embedding_model = 'test-hash-bow-v1' WHERE org_id = 'demo-company' AND name = 'Chickpeas 1kg'",
+          );
+          return { noModel, withModel, vectorOnly, both };
+        } finally {
+          await c.query("ROLLBACK"); // nothing is kept: demo-company stays unembedded (V4)
+        }
+      }, binding);
+
+      expect(outcome.noModel.code, `${binding}: ${outcome.noModel.message}`).toBe("23502"); // NOT NULL
+      expect(outcome.withModel, binding).toEqual({ ok: true }); // control
+      expect(outcome.vectorOnly.code, `${binding}: ${outcome.vectorOnly.message}`).toBe("23514"); // CHECK
+      expect(outcome.both, binding).toEqual({ ok: true }); // control
     }
   });
 

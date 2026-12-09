@@ -109,10 +109,11 @@ export async function insertKnownCompany(
       // checks also see the company's own rows in policy_documents and
       // policy_passages. The vector is not a real embedding: these tests check
       // who can see a row, not how well it matches.
-      await c.query("INSERT INTO public.policy_documents (org_id, document_id, title) VALUES ($1, 'discounts', $2) ON CONFLICT DO NOTHING", [
-        orgId,
-        named("Discount policy"),
-      ]);
+      // Phase C (0010): the document records the model of its vectors.
+      await c.query(
+        "INSERT INTO public.policy_documents (org_id, document_id, title, embedding_model) VALUES ($1, 'discounts', $2, 'test-hash-bow-v1') ON CONFLICT DO NOTHING",
+        [orgId, named("Discount policy")],
+      );
       for (const [line, content] of [
         [1, named("Orders over 10 cartons get 5 percent off.")],
         [2, named("Discounts never stack with a promotion.")],

@@ -12,7 +12,9 @@
     "db:migrate-all:step-08": "node --env-file=.env.step-08 scripts/migrate-all.ts step-08",
     "db:query:dev": "node --env-file=.env.dev scripts/query.ts",
     "db:seed:dev": "node --env-file=.env.dev scripts/seed-company.ts step-08-dev",
-    "db:seed:step-08": "node --env-file=.env.step-08 scripts/seed-company.ts step-08"
+    "db:seed:step-08": "node --env-file=.env.step-08 scripts/seed-company.ts step-08",
+    "embed:dev": "node --env-file=.env.dev --env-file-if-exists=.env.workers-ai scripts/embed.ts step-08-dev",
+    "embed:step-08": "node --env-file=.env.step-08 --env-file-if-exists=.env.workers-ai scripts/embed.ts step-08"
   },
   "dependencies": {
     "@better-auth/cimd": "1.7.29",

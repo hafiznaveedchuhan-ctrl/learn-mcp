@@ -82,5 +82,14 @@
 			"binding": "SETTINGS_CACHE",
 			"id": "REPLACE_WITH_STEP_08_SETTINGS_KV_ID"
 		}
-	]
+	],
+	// Step 08, Phase C: Workers AI, for bge-m3 embeddings (src/embed.ts). It has
+	// no local version: `npm run dev` calls the real model remotely (needs your
+	// Cloudflare login, counts against the free daily allowance). The tests
+	// never call it: vitest.config.ts turns remote bindings off and uses the
+	// test embedder instead. Nothing in this file may select the test embedder
+	// (test/embed.test.ts checks).
+	"ai": {
+		"binding": "AI"
+	}
 }

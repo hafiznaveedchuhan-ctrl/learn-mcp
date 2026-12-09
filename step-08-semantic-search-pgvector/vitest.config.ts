@@ -48,6 +48,11 @@ export default defineConfig({
   plugins: [
     cloudflareTest({
       wrangler: { configPath: "./wrangler.jsonc" },
+      // Step 08, Phase C: no remote proxy session, so the tests need no
+      // Cloudflare login and no network for Workers AI, and can never spend
+      // neurons. The AI binding is never called in tests (the test embedder
+      // below is used instead; test/embed.test.ts checks).
+      remoteBindings: false,
       miniflare: {
         bindings: {
           TEST_MIGRATIONS: migrations,
@@ -63,10 +68,21 @@ export default defineConfig({
           TEST_OWNER_DATABASE_URL: ownerUrlByBinding.HYPERDRIVE!,
           // Step 07: the owner on the enterprise test database (stockroom_test_enterprise).
           TEST_OWNER_ENTERPRISE_DATABASE_URL: ownerUrlByBinding.HYPERDRIVE_ENTERPRISE!,
+          // Step 08, Phase C: TEST-ONLY. Selects the deterministic test embedder
+          // (src/test-embedder.ts) in selectEmbedder(). Set here and nowhere
+          // else: never in wrangler.jsonc (test/embed.test.ts scans for it).
+          TEST_EMBEDDER: "hash-bow-v1",
         },
       },
     }),
   ],
+  // Step 08, Phase C: a constant only the TEST build has. selectEmbedder()
+  // also requires it, so a deployed Worker (built by Wrangler, which never
+  // defines it) can't use the test embedder even if someone sets a secret
+  // named TEST_EMBEDDER.
+  define: {
+    __TEST_BUILD__: "true",
+  },
   test: {
     // Node side, once per run: wipe stockroom_test (after the name guard) and run every migration.
     globalSetup: ["./test/global-setup.ts"],

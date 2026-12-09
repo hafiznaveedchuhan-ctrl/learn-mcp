@@ -1,0 +1,485 @@
+STEP 08, PHASE C PLAN: the embedder, the test embedder, the policies, npm run embed
+=================================================================================
+Status: PLAN ONLY. Nothing written or run. Code starts only after your "haan".
+Decisions (2026-12-09): D1 YES (migration 0010 + V6, target 219 in 27 files);
+D2 = D2-a (section in .env.example); D3 YES (__TEST_BUILD__ guard);
+D4 policy text kept as written.
+Phase B is green (202/202 in 23 files, committed 230395d). README prompt 4.
+
+Sources read (2026-12-09):
+- step-08 README, prompt 4 and "What you will build".
+- [M] Cloudflare, bge-m3 model page:
+  https://developers.cloudflare.com/workers-ai/models/bge-m3/
+  (plus its sync-input.json). No "last updated" date on the page.
+- [R] Cloudflare, Workers AI REST API:
+  https://developers.cloudflare.com/workers-ai/get-started/rest-api/
+  (dateModified 2026-12-08 in the page metadata).
+- [L] Cloudflare, Workers AI limits:
+  https://developers.cloudflare.com/workers-ai/platform/limits/
+- [V] Cloudflare, Vitest integration:
+  https://developers.cloudflare.com/workers/testing/vitest-integration/
+  (dateModified 2026-12-02).
+- [B] The book, field guide F4:
+  https://agentfactory.panaversity.org/building-ai-workers/business-data-and-retrieval/field-guide-business-data-and-retrieval/#f4-embeddings-and-vectors-from-zero
+- [T] The pinned workers-types in worker-configuration.d.ts (Base_Ai_Cf_Baai_Bge_M3).
+
+What the sources say, and what they DON'T (so we measure it instead of assuming):
+- Model id "@cf/baai/bge-m3" [M]. Input "text: string | string[]" plus
+  optional "truncate_inputs" (default false) [M][T]. Context window: "60,000
+  tokens" [M].
+- 1,024 dimensions: stated by the book [B]. NOT stated on [M]. The first real
+  embed run proves it, and src/embed.ts refuses anything else.
+- Output for text input: { shape, data: number[][], pooling } [T]. [M] does
+  not document the output fields.
+- Batch size: NO per-request limit is documented on [M] or [L]. The only
+  limit is "Text Embeddings: 3000 requests per minute" [L]. So the batch size
+  is OUR choice (below), not a documented limit.
+- REST: POST https://api.cloudflare.com/client/v4/accounts/{ACCOUNT_ID}/ai/run/@cf/baai/bge-m3
+  with "Authorization: Bearer <token>" [R][B]. The reply is
+  { result, success, errors, messages } [R].
+- Token permissions: "Workers AI - Read" and "Workers AI - Edit" [R][B].
+- Price: "$0.0118 per M input tokens" [M]. The book: 10,000 neurons a day
+  free, and bge-m3 costs 1,075 neurons per million input tokens, so about
+  nine million tokens a day are free [B]. (The cost estimate itself is
+  Phase H.)
+- Vitest: "Set remoteBindings: false in cloudflareTest() to stop Vitest from
+  starting a remote proxy session" [V]. Workers AI is "Remote only (mock
+  offline)" [V]. Never set "remote": false on an ai binding (Wrangler rejects
+  it) [V]. [V] does NOT say what env.AI is when the proxy is off, so our tests
+  never rely on env.AI working (see 2c).
+
+-------------------------------------------------------------------------------
+1. THE AI BINDING AND src/embed.ts
+-------------------------------------------------------------------------------
+a) wrangler.jsonc gets one new block, with a comment:
+     "ai": { "binding": "AI" }
+   - Then `npm run typecheck` adds AI: Ai to Env (wrangler types).
+   - Nothing else changes. NO test-embedder setting is ever put here (2b).
+   - Local `npm run dev` then calls the REAL model remotely, which needs your
+     Cloudflare login and counts against the free allowance [V][M]. That's
+     fine for Phase H; tests never do it.
+
+b) src/embed.ts (pure TypeScript, no Node modules, so the Worker AND the
+   Node scripts can import it):
+   - EMBEDDING_DIMENSIONS = 1024
+   - MODEL_ID = "@cf/baai/bge-m3"
+   - MAX_BATCH = 20 texts per call. Our choice: no limit is documented. 20
+     short rules are far below the 60,000-token window, and each company has
+     about 15 rules + 11 products.
+   - checkVectors(vectors, expectedCount): number[][]
+     Throws unless:
+       - there are exactly expectedCount vectors (one per text, in order);
+       - each vector is an array of exactly 1024 numbers;
+       - every number passes Number.isFinite (so no NaN, no Infinity);
+       - no vector is all zeros (cosine distance is undefined for one).
+     The error names the index and the reason, e.g. "vector 3 has 1023
+     numbers, expected 1024". It never includes the text.
+   - interface Embedder { readonly model: string; embed(texts: string[]): Promise<number[][]> }
+   - workersAiEmbedder(ai: Ai): Embedder
+     - splits texts into batches of MAX_BATCH;
+     - calls ai.run(MODEL_ID, { text: batch });
+     - reads result.data, checks it with checkVectors(data, batch.length),
+       and concatenates the batches;
+     - refuses an empty list and any empty or whitespace-only text BEFORE
+       calling the model;
+     - leaves truncate_inputs at its default (false), so an over-long text is
+       an error, never a silently cut passage.
+   - selectEmbedder(env): Embedder   <- the ONE place a Worker picks its embedder
+       1. env.TEST_EMBEDDER === "hash-bow-v1"  -> the test embedder (2a).
+       2. env.TEST_EMBEDDER set to anything else -> throw "unknown test
+          embedder". Never a silent fall-back.
+       3. otherwise env.AI must exist and have a run function, else throw
+          "Workers AI binding AI is missing: add it to wrangler.jsonc".
+          That is the FAIL-CLOSED rule: no AI binding means no embedding,
+          never a fake one.
+       4. -> workersAiEmbedder(env.AI)
+     TEST_EMBEDDER is read through a narrow local type. It is NOT added to
+     the Worker's Env type, so no other src file can name it without the
+     source scan seeing it (2c).
+
+-------------------------------------------------------------------------------
+2. THE TEST EMBEDDER, AND HOW PRODUCTION CAN'T SELECT IT
+-------------------------------------------------------------------------------
+a) src/test-embedder.ts: hashEmbedder(), model "test-hash-bow-v1".
+   It is NOT a model. It shows the wiring (company, citations, threshold)
+   works, and can't show how good bge-m3 is [B].
+   - Deterministic: the same text always gives the same vector, in the Worker
+     and in Node alike. No network, no randomness, no clock.
+   - Steps:
+     1. Lowercase the text, split it on anything that isn't a letter or a
+        digit, and drop a short fixed stop-word list ("the", "a", "of", "is",
+        "for", ...).
+     2. Map a small fixed synonym list to one word, so different wording can
+        still match: "po" -> "purchase order", "refund" -> "return",
+        "cartons" -> "carton", "percent"/"%" -> "percent", "days" -> "day",
+        "invoice" -> "bill" ... (about 15 pairs; the list is in the file).
+     3. Hash each word, and each pair of neighbouring words, with FNV-1a
+        (32-bit) to an index from 0 to 1023. A second bit of the hash picks
+        the sign (+1 or -1), so unrelated words don't all add up in one
+        direction.
+     4. L2-normalise the result, so its length is 1.
+   - Text with no words left after step 1 throws "nothing to embed". It never
+     returns a zero vector.
+   - Shared words, and synonyms, give a higher cosine similarity. That's
+     enough to test ranking and the abstain threshold.
+
+b) Selected ONLY by a test binding. In vitest.config.ts, in
+   cloudflareTest({ miniflare: { bindings: { ... } } }), next to
+   BETTER_AUTH_SECRET:
+     TEST_EMBEDDER: "hash-bow-v1"
+   Also in vitest.config.ts: remoteBindings: false in cloudflareTest() [V],
+   so the tests start no remote proxy, need no login and no network for AI,
+   and can never spend neurons.
+   Never in wrangler.jsonc, .dev.vars.example or any script that deploys.
+
+c) Proof (the source-scan test, like step 07's planted router):
+   - In src/*.ts, only src/embed.ts contains the text "TEST_EMBEDDER", and
+     only src/embed.ts imports "./test-embedder".
+   - No src file assigns TEST_EMBEDDER (no "TEST_EMBEDDER =" or
+     "TEST_EMBEDDER:").
+   - wrangler.jsonc doesn't contain "TEST_EMBEDDER" anywhere (vars,
+     comments, anything), and DOES contain an ai binding named "AI".
+   - vitest.config.ts is the one file that sets it.
+   Limit, stated honestly: someone could still run `wrangler secret put
+   TEST_EMBEDDER`. The scan can't see a secret. Phase H adds one line to your
+   deploy checklist: `wrangler secret list` must not show TEST_EMBEDDER. If
+   you want that hole closed in code too, see decision D3.
+
+-------------------------------------------------------------------------------
+3. THE POLICIES (change any text you like before "haan")
+-------------------------------------------------------------------------------
+Files:
+  policies/karachi-traders/{discounts,returns,credit-terms}.md
+  policies/lahore-supplies/{discounts,returns,credit-terms}.md
+Format, which the parser enforces:
+- line 1 is "# <title>";
+- every other non-empty line is "<n>. <rule>", numbered from 1 with no gaps;
+- one rule per line;
+- anything else is an error that names the file and line.
+How it is stored:
+- document_id is the file name without .md;
+- the rule number becomes the passage's "line", which is what the model cites.
+Karachi's top discount (10%) is LOWER than Lahore's (15%, or 20% with a
+manager). A test checks that.
+None of the rules mention cold storage, cash-back cards or delivery times, on
+purpose: those questions should abstain in Phase G.
+
+--- policies/karachi-traders/discounts.md ---
+# Karachi Traders discount policy
+1. A salesperson may give a discount of up to 10 percent on an order without approval.
+2. No order may get more than 10 percent off in total, even with a manager's approval.
+3. New customers get no discount on their first order.
+4. Orders of 50 cartons or more get a 2 percent volume discount, counted inside the 10 percent limit.
+5. A discount never stacks with a seasonal promotion; the customer gets the larger of the two.
+
+--- policies/karachi-traders/returns.md ---
+# Karachi Traders returns policy
+1. Unopened items can be returned within 7 days of delivery.
+2. Opened items cannot be returned unless they arrived damaged.
+3. Damaged items must be reported with a photo within 48 hours of delivery.
+4. Refunds are given as store credit, never as cash.
+5. Juice and bottled water cannot be returned once delivered.
+
+--- policies/karachi-traders/credit-terms.md ---
+# Karachi Traders credit terms
+1. Payment is due 15 days after the invoice date.
+2. New customers pay cash on delivery for their first three orders.
+3. A regular customer's credit limit is PKR 200,000.
+4. Overdue invoices are charged a late fee of 2 percent per month.
+5. A customer with an invoice more than 30 days overdue buys cash-only until it is paid.
+
+--- policies/lahore-supplies/discounts.md ---
+# Lahore Supplies discount policy
+1. A salesperson may give a discount of up to 15 percent on an order without approval.
+2. A branch manager may approve up to 20 percent on orders above PKR 500,000.
+3. New customers get 5 percent off their first order.
+4. A discount can be combined with a seasonal promotion, up to the 15 percent limit.
+5. Orders paid in advance get an extra 1 percent off.
+
+--- policies/lahore-supplies/returns.md ---
+# Lahore Supplies returns policy
+1. Unopened items can be returned within 30 days of delivery for a full refund.
+2. Opened items can be returned within 7 days for a 50 percent refund.
+3. Damaged items are replaced free of charge if reported within 7 days.
+4. Refunds are paid to the customer's bank account within 10 working days.
+
+--- policies/lahore-supplies/credit-terms.md ---
+# Lahore Supplies credit terms
+1. Payment is due 30 days after the invoice date.
+2. New customers get a credit limit of PKR 100,000 from their first order.
+3. A regular customer's credit limit is PKR 1,000,000.
+4. Overdue invoices are charged a late fee of 1.5 percent per month.
+5. Invoices more than 60 days overdue are passed to a collection agency.
+
+Totals: Karachi has 15 rules and Lahore has 14, so 29 passages. Plus 11
+product descriptions per seeded company.
+
+-------------------------------------------------------------------------------
+4. scripts/embed.ts AND npm run embed:dev / embed:step-08
+-------------------------------------------------------------------------------
+a) package.json:
+   "embed:dev":     "node --env-file=.env.dev --env-file=.env.workers-ai scripts/embed.ts step-08-dev"
+   "embed:step-08": "node --env-file=.env.step-08 --env-file=.env.workers-ai scripts/embed.ts step-08"
+   Usage:
+     npm run embed:dev -- <org-id> <shared|enterprise> <karachi-traders|lahore-supplies>
+   - The same arguments as seed-company.ts, plus the policy folder.
+   - The org id and tier come from the command line, exactly as in the seed:
+     you copy them from D1 (set-tier first). The script never reads D1 or
+     calls wrangler, so it can't touch --remote.
+   - The tier picks the database through seedDatabaseFor() (the registry).
+   - The guard companyRowCount() refuses a company that already has rows in
+     the OTHER tenant database.
+   - Run order for a company: sign up -> set-tier -> seed -> embed.
+
+b) Secrets:
+   - It reads only CLOUDFLARE_ACCOUNT_ID and WORKERS_AI_API_TOKEN (from
+     .env.workers-ai) and DATABASE_URL (the owner's string, from .env.dev or
+     .env.step-08).
+   - It NEVER reads CLOUDFLARE_API_TOKEN: Wrangler would also use that one
+     for deploys [README prompt 4]. If CLOUDFLARE_API_TOKEN happens to be set,
+     the script prints a warning that it is ignored.
+   - The token goes only into the Authorization header of a fetch to
+     api.cloudflare.com.
+   - Errors print the HTTP status, Cloudflare's error codes and messages, and
+     a SQLSTATE. Never a URL with credentials, a header, a connection string
+     or the token.
+   - The account id must look like 32 hex characters, so nothing odd ends up
+     in the URL path.
+
+c) The code is split so the tests can run it:
+   - scripts/policies.ts (pure): parsePolicy(fileName, text) -> { documentId, title, rules: [{ line, content }] }.
+   - scripts/workers-ai-rest.ts (pure, takes fetch as a parameter):
+     restEmbedder({ accountId, token, fetch }) -> Embedder for MODEL_ID. It
+     uses the same MAX_BATCH and checkVectors as src/embed.ts, reads
+     result.data from the { result, success, errors } envelope, and is
+     validated with Zod.
+   - scripts/embed-company.ts (pure, takes a pg client + an Embedder):
+     embedCompany(client, orgId, documents, embedder).
+   - scripts/embed.ts: the CLI. It reads the files with node:fs, opens the
+     owner's connection (current_database() checked, like the seed), and
+     calls embedCompany.
+
+d) embedCompany: the order matters.
+   1. Embed FIRST, outside any transaction: every rule of every document,
+      plus the company's product descriptions (read as the owner with the
+      company set, in a read-only transaction that is rolled back). If any
+      embed call fails, the database hasn't been touched.
+   2. Then ONE transaction:
+        BEGIN
+        set_config('app.tenant_id', orgId, true)
+        for each document:
+          INSERT INTO policy_documents (org_id, document_id, title) VALUES ($1, ...)
+            ON CONFLICT (org_id, document_id) DO UPDATE
+            SET title = EXCLUDED.title, version = policy_documents.version + 1
+          DELETE FROM policy_passages WHERE org_id = $1 AND document_id = $2   -- the previous version
+          INSERT the new passages (org_id, document_id, line, content, embedding)
+        UPDATE products SET description_embedding = d.embedding
+          FROM unnest(names, vectors) AS d WHERE org_id = $1 AND name = d.name
+            AND description = <the text that was embedded>   -- skips a row that changed meanwhile
+        COMMIT   (ROLLBACK on any error: the previous version stays whole)
+   3. It prints a table per document (document, version, passages) and the
+      products embedded, plus the model id and the batch count. Never the
+      text.
+   - The vectors are sent as pgvector text "[n,n,...]" with $n::vector.
+   - A document that is in the database but no longer in the folder is left
+     alone and reported (no tool deletes documents; Phase E decides).
+
+e) The test embedder in scripts: only with an explicit `--test-embedder`
+   flag, and REFUSED when the target is step-08 (the live branch). It's
+   there for CI (Phase G) and for trying the script without a token. See
+   decision D1 for why mixing models is a risk.
+
+-------------------------------------------------------------------------------
+5. THE API TOKEN YOU CREATE, AND THE EXAMPLE FILE
+-------------------------------------------------------------------------------
+Dashboard -> My Profile -> API Tokens -> Create Token -> Create Custom Token [B]:
+- Token name: learn-mcp-step-08-workers-ai
+- Permissions (exactly two rows):
+    Account | Workers AI | Read
+    Account | Workers AI | Edit
+  ([R]: "Workers AI - Read" and "Workers AI - Edit"; "Edit" is what allows
+  running a model.)
+- Account Resources: Include -> <your bootcamp account only> (not "All accounts")
+- Zone Resources: none (this token needs no zone).
+- Client IP Address Filtering: optional (your IP, if it is fixed).
+- TTL: set an end date (for example the end of the bootcamp), so a leaked
+  token dies by itself.
+Account ID: dashboard -> Workers AI -> Use REST API -> "Account ID" [R].
+Paste both values into .env.workers-ai yourself; I never read that file. Test
+it with one embed:dev run in Phase C's last step (you run it).
+
+The example file: a CONFLICT to decide (D2).
+- The root .gitignore ignores ".env.*" except ".env.example".
+- So a file named .env.workers-ai.example would NOT be committed: GitHub
+  Desktop would never show it.
+- The root .gitignore is a bootcamp-owned file, which you shouldn't edit.
+Options:
+  D2-a (recommended) Add a "Workers AI (npm run embed)" section to the
+       committed .env.example:
+         # .env.workers-ai  (git-ignored; used only by npm run embed:*)
+         CLOUDFLARE_ACCOUNT_ID=<32-hex account id from the dashboard>
+         WORKERS_AI_API_TOKEN=<token with Workers AI Read + Edit, this account only>
+  D2-b Write .env.workers-ai.example anyway, as a local-only file (not committed).
+
+-------------------------------------------------------------------------------
+6. WHY THE QUESTION AND THE PASSAGES MUST USE THE SAME MODEL
+-------------------------------------------------------------------------------
+Each model places text on its own private map. A question embedded by one
+model and passages embedded by another are points on two different maps, so
+their distance means nothing.
+The result: wrong passages come back with confident scores, or a good match
+falls below the threshold and the search abstains. Nothing errors, so you
+don't notice.
+
+-------------------------------------------------------------------------------
+DECISIONS FOR YOU (each has a recommendation)
+-------------------------------------------------------------------------------
+D1 Record the model with every vector?
+   The book stores the model with each passage, and the search refuses to
+   compare across models [B]. Our 0009 has no such column. If a dev run ever
+   used --test-embedder and bge-m3 later embeds questions, the search would
+   mix maps silently (section 6).
+   Recommended: YES. A new migration 0010 (0009 is applied, never edited)
+   adds:
+   - embedding_model text NOT NULL to policy_documents, set per document by
+     the embed script;
+   - description_embedding_model text to products, with a CHECK that it is
+     set exactly when description_embedding is.
+   Phase D's searches then filter on the current model.
+   +1 test (V6, catalog and CHECK). If NO: 0 extra tests, and the risk is
+   noted in TENANCY.md.
+D2 The example file: D2-a or D2-b (section 5).
+D3 Close the "secret named TEST_EMBEDDER" hole in code too?
+   Option: selection ALSO needs a build-time constant that only vitest
+   defines (define: { __TEST_BUILD__: true }). Wrangler's build doesn't
+   define it, so a deployed Worker can't select the test embedder, even with
+   a secret.
+   Recommended: YES. It's small, and the source scan checks that
+   wrangler.jsonc has no "define". If NO: the binding-only check plus the
+   Phase H `secret list` line.
+D4 Policy text: edit section 3 as you like. The tests read the files, so
+   only the "10 vs 15" check depends on the wording of discounts rule 1.
+
+-------------------------------------------------------------------------------
+7. TESTS, TARGET AND PREDICTIONS
+-------------------------------------------------------------------------------
+New files (all run in the Workers runtime, offline):
+
+test/embed.test.ts  (pure, 7 tests)
+  E1 checkVectors refuses 1023 numbers, a NaN, an Infinity, a wrong count,
+     an all-zero vector and an empty list, and accepts 2 x 1024.
+     PREDICT: six distinct error messages naming the index; the good case
+     returns the same arrays.
+  E2 The test embedder is deterministic, 1024 long, finite, and L2 norm 1
+     (|1 - norm| < 1e-9).
+     PREDICT: two calls give identical arrays; norm 1 +/- 1e-12.
+  E3 Ranking: "biggest discount for a new customer" is closer to Karachi
+     discounts 3 than to returns 4. A synonym case: "refund" matches the
+     returns rules better than the credit rules.
+     PREDICT: both pass, with a similarity gap of at least 0.1. (If not, the
+     synonym list is tuned, and you're told.)
+  E4 selectEmbedder fails closed: no AI and no TEST_EMBEDDER -> throws "AI
+     binding ... missing"; TEST_EMBEDDER = "other" -> throws; the right value
+     -> model "test-hash-bow-v1".
+     PREDICT: 2 throws, 1 test embedder.
+  E5 workersAiEmbedder with a FAKE ai object:
+     - 45 texts -> 3 calls (20, 20, 5);
+     - a reply with 1023 dimensions throws;
+     - a reply with fewer vectors than texts throws;
+     - an empty text is refused before any call.
+     PREDICT: run called exactly 3 times; 3 refusals.
+  E6 Source scan (2c), wrangler.jsonc + src/*.ts + vitest.config.ts (+ the
+     define check if D3).
+     PREDICT: pass. It would fail if TEST_EMBEDDER is ever added to
+     wrangler.jsonc vars.
+  E7 Inside the test Worker, selectEmbedder(env) gives the test embedder, and
+     env.AI.run is never called (a spy that throws if it is).
+     PREDICT: model "test-hash-bow-v1"; the spy is called 0 times.
+
+test/policies.test.ts  (pure, 3 tests; reads the 6 files as text, like query-check)
+  P1 All 6 files parse: 3 documents per company, ids credit-terms, discounts
+     and returns; lines 1..n with no gaps; each rule 1..1000 characters
+     (0009's CHECK).
+     PREDICT: Karachi 15 rules, Lahore 14.
+  P2 Karachi's discounts rule 1 limit (10) < Lahore's (15).
+     PREDICT: 10 < 15.
+  P3 The parser refuses: no title, a non-numbered line, a gap (1, 3), a
+     duplicate number, an empty file.
+     PREDICT: 5 errors, each naming the file and line.
+
+test/embed-company.test.ts  (both test databases, test embedder, 4 tests)
+  L1 A fresh shared-tier company (seeded first) on stockroom_test:
+     - 3 documents at version 1;
+     - 15 passages, each embedding 1024 numbers;
+     - 11 products with description_embedding.
+     PREDICT: {documents: 3, version: 1, passages: 15, products: 11}.
+  L2 Run again with one rule changed: version 2, still 15 passages, the old
+     text gone, the new text present.
+     PREDICT: version 2; 0 rows with the old text.
+  L3 A planted failure (the embedder throws on its 2nd batch; then an
+     embedder returning 1023 numbers):
+     - nothing changes: still version 1 and the same passages;
+     - in the 1023 case the transaction is never opened.
+     PREDICT: before == after, both times.
+  L4 Enterprise: Lahore loaded into stockroom_test_enterprise:
+     - its rows exist only there (rowCounts on the shared db = 0 in every
+       org_id table);
+     - a Karachi company loaded in the same run keeps its own 15 passages,
+       untouched.
+     PREDICT: shared db 0 for Lahore; Karachi still 15 at version 1.
+
+test/workers-ai-rest.test.ts  (pure, fake fetch, 2 tests)
+  R1 The request goes to
+     https://api.cloudflare.com/client/v4/accounts/<id>/ai/run/@cf/baai/bge-m3
+     with POST, the Bearer header and body {"text":[...]}. The reply's
+     result.data is checked (1024).
+     PREDICT: exactly that URL; the token appears ONLY in the header.
+  R2 Failures:
+     - success false -> an error listing Cloudflare's codes;
+     - a 401 -> "check WORKERS_AI_API_TOKEN";
+     - a bad account id -> refused before any fetch.
+     None of these error messages contains the token.
+     PREDICT: 3 errors, and the token string is found in none.
+
+If D1 = yes, test/pgvector.test.ts gets V6: embedding_model is NOT NULL on
+policy_documents; products' CHECK refuses an embedding without its model.
+PREDICT: 2 refusals (23502 not-null, 23514 check), in both databases.
+
+Existing tests: none should change.
+- The fixtures (sales-fixtures.ts) insert passages directly. If D1 = yes,
+  they also set embedding_model = 'test-hash-bow-v1' (a planned edit).
+
+TARGET: 202 + 7 + 3 + 4 + 2 = 218 tests in 27 files (4 new files).
+        With D1 = yes: 219 in 27 files.
+This is a target until a real run. Any failure: names + diagnosis only.
+
+-------------------------------------------------------------------------------
+WHERE THIS PHASE IS MOST LIKELY TO BREAK
+-------------------------------------------------------------------------------
+1) Adding "ai" to wrangler.jsonc may make Vitest warn or try a remote proxy.
+   remoteBindings: false should prevent the proxy [V]. Seen as: a warning
+   line, or a failure before any test. We read it, then decide (for example
+   "remote": true on the binding, which [V] says suppresses the warning).
+   I don't work around it without you.
+2) pg returns vector columns as text. The tests compare by
+   vector_dims(embedding) and count, never by parsing.
+3) The first REAL run (yours) might show a different reply shape than [T]
+   (for example "response" instead of "data"). checkVectors then fails loudly
+   and nothing is written; we fix the reader, not the check.
+
+-------------------------------------------------------------------------------
+ORDER OF WORK (after "haan" and your answers to D1-D4)
+-------------------------------------------------------------------------------
+ C1 (if D1) migration 0010 + V6; the policies; src/embed.ts and
+    src/test-embedder.ts; the wrangler.jsonc ai block; vitest.config.ts
+    (remoteBindings, TEST_EMBEDDER, define if D3); then npm run typecheck.
+ C2 scripts/policies.ts, workers-ai-rest.ts, embed-company.ts and embed.ts;
+    package.json scripts; .env.example (D2); then npm run typecheck.
+ C3 The tests; then npm run typecheck.
+ C4 Full npm test in the background, filtered. Target 218 (219 with D1).
+ C5 Stop and report.
+    YOU then run, if D1: npm run db:migrate-all:dev
+    Then: npm run embed:dev -- <org> <tier> <folder>
+    The live branch waits for Phase H.
+Each command needs your approval. No git, no deploy, no --remote, no secret
+put, no create, no neonctl or Neon MCP.
