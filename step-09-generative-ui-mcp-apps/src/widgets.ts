@@ -45,21 +45,21 @@ export function registerWidgetResources(server: McpServer): void {
     server,
     "Orders table",
     ORDERS_TABLE_URI,
-    "Interactive table of the company's orders, shown with list_orders results.",
+    "TABLE of the company's orders, page by page: the screen for list_orders results.",
     ordersTableHtml,
   );
   registerWidget(
     server,
     "Sales chart",
     SALES_CHART_URI,
-    "Bar chart of the company's sales by month, product or customer, shown with get_sales_summary results.",
+    "Bar CHART of the company's sales by month, product or customer: the screen for get_sales_summary results.",
     salesChartHtml,
   );
   registerWidget(
     server,
     "Order form",
     ORDER_FORM_URI,
-    "Form to create an order: pick a customer and products, review, then create (calls create_order).",
+    "Order FORM: pick a customer and products, review, then create (calls create_order). The screen for open_order_form results.",
     orderFormHtml,
   );
 }

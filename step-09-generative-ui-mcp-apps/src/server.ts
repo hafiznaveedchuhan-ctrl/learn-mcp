@@ -174,7 +174,9 @@ function registerAnswerBusinessQuestion(server: McpServer): void {
         "30 days before the latest order), price_history (products sold at more than one price). " +
         "limit (1 to 20, default 5) only applies to top_products, best_customers and top_products_in_month. " +
         "Revenue uses the price paid on each sale. It cannot run any other query and never accepts SQL; " +
-        "if no question fits, tell the user what it can answer.",
+        "if no question fits, tell the user what it can answer. " +
+        "This answers in text only. When the user asks to see, chart or compare totals by month, product or customer, " +
+        "use get_sales_summary, which shows a chart.",
       inputSchema: z.object({
         question: z
           .enum(BUSINESS_QUESTIONS, `question must be one of: ${BUSINESS_QUESTIONS.join(", ")}`)
@@ -281,13 +283,15 @@ function registerListOrders(server: McpServer): void {
     {
       title: "List orders, a page at a time",
       description:
-        "List the signed-in user's company orders, newest first, one small page at a time. Each order shows its number, " +
+        "Shows the signed-in user's company orders as an interactive TABLE, newest first, one small page at a time. " +
+        "Use it when the user wants to see, list, browse or look up orders, for example 'show me last week's orders' " +
+        "or 'orders from Karachi Foods'. Each order shows its number, " +
         "date, customer, city, number of lines and total. Optional filters: from and to (a date range, inclusive), " +
         "customer (part of the customer's name) and product (part of a product's name: orders containing it). " +
         "limit is the page size, 1 to 25 (default 10). When next_cursor is not null there are more orders: call again " +
-        "with the SAME filters and cursor set to next_cursor. Don't page through everything to answer a total: use " +
-        "get_sales_summary for totals by month, product or customer. " +
-        "Clients that show apps display the result as an interactive orders table.",
+        "with the SAME filters and cursor set to next_cursor. " +
+        "Not for: totals or trends (don't page through everything to add them up: use get_sales_summary, a chart), " +
+        "or entering a new order (use open_order_form, a form).",
       _meta: { ui: { resourceUri: ORDERS_TABLE_URI } },
       inputSchema: z.object({
         from: dateSchema("Start date").optional(),
@@ -364,12 +368,14 @@ function registerGetSalesSummary(server: McpServer): void {
     {
       title: "Sales totals by month, product or customer",
       description:
-        "Totals for the signed-in user's company, grouped by month, product or customer, with the overall number of " +
-        "orders and revenue. Optional from and to limit it to a date range (inclusive). For product and customer, limit " +
+        "Shows the signed-in user's company sales totals as a bar CHART, by month (a trend), product or customer (the " +
+        "top N). Use it when the user wants to see, chart, compare or visualise how much was sold, for example " +
+        "'chart revenue by month for 2026' or 'show our top 5 products'. It returns the rows plus the overall number " +
+        "of orders and revenue. Optional from and to limit it to a date range (inclusive). For product and customer, limit " +
         "(1 to 20, default 5) keeps only the top rows by revenue; month always returns every month in the range. " +
         "Revenue uses the price paid on each sale. Use this instead of paging through list_orders to answer " +
         "'how much did we sell?' questions. " +
-        "Clients that show apps display the result as a chart.",
+        "Not for: individual orders (use list_orders, a table) or creating orders (use open_order_form, a form).",
       _meta: { ui: { resourceUri: SALES_CHART_URI } },
       inputSchema: z.object({
         by: z
@@ -429,7 +435,9 @@ function registerCreateOrder(server: McpServer): void {
         "The price is never an input: each line's unit price is copied from the product's current catalog price. " +
         "order_date is optional (YYYY-MM-DD) and defaults to today's date in UTC; it may not be in the future (UTC). " +
         "The server picks the order number (SO-<year>-<NNNN>). Each call creates a new order, so call it once per " +
-        "order the user asked for, and confirm the details with the user first. Returns the order number, lines and total.",
+        "order the user asked for, and confirm the details with the user first. Returns the order number, lines and total. " +
+        "If the user wants to fill in the order themselves, or has not given the customer and every line, call " +
+        "open_order_form to show the order form instead.",
       inputSchema: z.strictObject({
         customer_email: z
           .email("customer_email must be an email address, for example orders@karachifoods.example")
@@ -519,12 +527,14 @@ function registerOpenOrderForm(server: McpServer): void {
     {
       title: "Open the order form",
       description:
-        "Show an order form so the user can pick a customer and products and enter quantities themselves. Use it when " +
-        "the user wants to enter or create an order with a form. It saves nothing: the user reviews the order in the " +
-        "form and presses Create order, which calls create_order. Returns the company's customers (name, email, city) " +
+        "Shows an order FORM so the user fills in a new order themselves (customer, products and quantities), reviews " +
+        "it and saves it. Use it when the user wants to enter, add, place or create an order but has not given every " +
+        "detail, or asks for a form. It saves nothing by itself: the user presses Create order in the form, which " +
+        "calls create_order. Returns the company's customers (name, email, city) " +
         `and catalog products (name, current price), at most ${ORDER_FORM_LIMIT} of each. ` +
-        "Clients that show apps display the result as an interactive order form; in other clients, ask the user for " +
-        "the order details and call create_order.",
+        "In clients that don't show apps, ask the user for the order details and call create_order. " +
+        "Not for: an order whose customer email and lines the user already gave in the chat (call create_order " +
+        "directly), or looking at existing orders (use list_orders).",
       _meta: { ui: { resourceUri: ORDER_FORM_URI } },
       inputSchema: z.object({}),
       outputSchema: z.object({

@@ -1,0 +1,69 @@
+# Step 09, Phase F: let the model choose the widget (README prompt 6)
+
+After approval, this plan is saved as `step-09-generative-ui-mcp-apps/phase-F-plan.txt`, with a copy at `C:\Users\DELL\AppData\Local\Temp\claude\s\462307465529\scratchpad\step-09-phase-F-plan.txt`.
+
+## Context
+Phase E is committed: 258/258 tests in 34 files.
+
+README prompt 6 says: "Improve the tool and widget descriptions so the model picks the table, chart or form based on what the user asks. Give me prompts that should each produce a different widget."
+
+The model chooses a screen **only** through tool names and descriptions (README practice question 9, book lesson 17.2). Today there are two problems:
+- The widget sentence comes last in each description.
+- Two tools overlap with the widget tools, so they can steal a request without showing any widget:
+  - `answer_business_question` (monthly_revenue, best_customers) overlaps `get_sales_summary`;
+  - `create_order` overlaps `open_order_form`.
+
+**Only text changes.** No handler, schema, output or tenancy code changes, so all 258 existing tests must stay green.
+
+## Changes (descriptions only)
+Each widget tool's description will open with **what the user asks → which screen it shows**, then the existing details, then a **"Not for"** line pointing to its sibling tools.
+
+1. **`list_orders` (`src/server.ts`):**
+   "Shows the company's individual orders as an interactive TABLE (newest first, page by page). Use it when the user wants to see, list, browse or look up orders, for example 'show me last week's orders' or 'orders from Karachi Foods'." Then the existing filters and paging text. **Not for:** totals or trends (use get_sales_summary, a chart), or entering an order (use open_order_form, a form).
+2. **`get_sales_summary`:**
+   "Shows sales totals as a bar CHART, by month (trend), product or customer (top N). Use it when the user wants to see, chart, compare or visualise how much was sold, for example 'chart revenue by month for 2026' or 'show our top 5 products'." Then the existing details. **Not for:** individual orders (use list_orders, a table) or creating orders (use open_order_form).
+3. **`open_order_form`:**
+   "Shows an order FORM so the user fills in a new order themselves (customer, products and quantities), reviews it and saves it. Use it when the user wants to enter, add, place or create an order but has not given every detail, or asks for a form." Then the existing details. **Not for:** an order whose customer email and lines the user already gave in the chat (call create_order directly).
+4. **`create_order`:** add one sentence: "If the user wants to fill in the order themselves, or has not given the customer and every line, call open_order_form to show the order form instead."
+5. **`answer_business_question`:** add one sentence: "This answers in text only. When the user asks to see, chart or compare totals by month, product or customer, use get_sales_summary, which shows a chart."
+6. **`src/widgets.ts` resource descriptions:** start each with the same screen word (TABLE, CHART, FORM) and name its tool, so the host's resource list matches the tools.
+
+The capitals (TABLE, CHART, FORM) are deliberate: one strong word per screen, the same word in the tool and in its resource.
+
+## Test prompts (the README's "give me prompts")
+These will be listed in `phase-F-plan.txt` for Phase H, where they're actually tried in Claude and ChatGPT.
+
+| # | Prompt | Expected tool → widget |
+|---|---|---|
+| P1 | "Show me our latest orders." | list_orders → OrdersTable |
+| P2 | "Chart our revenue by month for 2026." | get_sales_summary (by month) → SalesChart |
+| P3 | "I want to enter a new order myself." | open_order_form → OrderForm |
+| P4 (edge) | "Who are our top 5 customers? Show it visually." | get_sales_summary (by customer) → SalesChart |
+| P5 (edge) | "Create an order for <a customer email>: 3 × <product>." | create_order directly, no form (all details given) |
+
+**Honest limit:** tests can check the wording, but only a real host shows which tool the model picks. P1–P5 are verified in Phase H, after deploy.
+
+## Test (+1)
+New `test/widgets-descriptions.test.ts` (one signed-in user through `connectNewUser`, from `test/oauth.ts`):
+
+- **F-T1** (tools/list):
+  - each widget tool's description contains its own screen word (list_orders TABLE, get_sales_summary CHART, open_order_form FORM) and **not** the other two;
+  - each names the sibling tools it points to;
+  - `create_order` mentions `open_order_form`, and `answer_business_question` mentions `get_sales_summary`;
+  - every description is under 1,500 characters.
+- **Target: 259 tests in 35 files.**
+
+## Verification (the learner said every approval is "haan")
+1. `npm run typecheck`.
+2. `npx vitest run test/widgets-descriptions.test.ts test/sales.test.ts test/widgets-order-form.test.ts`, with a prediction first.
+3. The full `npm test` in the background, with the filter. **Prediction: 259/259 in 35 files.**
+4. Add the RESULT to `phase-F-plan.txt` and the scratchpad copy, list the files to commit, then STOP.
+- Never: git writes, deploy, secret put, create, `--remote`, neonctl, or reading `.dev.vars` or `.env.*`.
+
+---------------------------------------------------------------------------
+## RESULT (2026-12-10, measured)
+- `npm run typecheck`: clean (exit 0).
+- The 3 affected files: **25/25** (as predicted).
+- Full `npm test`: **Test Files 35 passed (35), Tests 259 passed (259)**, Duration 1057.22s. Prediction 259/259 in 35 files: met.
+- Changed: descriptions only. `list_orders` (TABLE), `get_sales_summary` (CHART) and `open_order_form` (FORM) now open with the screen they show and end with a "Not for" line; `create_order` points to open_order_form; `answer_business_question` points to get_sales_summary; the 3 widget resource descriptions use the same screen words.
+- Not verified yet: which tool a real model picks for P1–P5. That is checked in Claude and ChatGPT in Phase H.
