@@ -208,6 +208,13 @@ export const QUERIES = {
     WHERE p.org_id = $1 AND p.name = $4::text
     RETURNING unit_price::float8 AS unit_price, round(quantity * unit_price, 2)::float8 AS line_total`,
 
+  // --- open_order_form (step 09, Phase E): the form's drop-down choices -------
+  // Params: $1 org, $2 limit. One row past the limit tells the tool the list was cut.
+  orderFormCustomers: "SELECT name AS customer, email, city FROM public.customers WHERE org_id = $1 ORDER BY name LIMIT $2",
+
+  // Params: $1 org, $2 limit.
+  orderFormProducts: "SELECT name AS product, price::float8 AS price FROM public.products WHERE org_id = $1 ORDER BY name LIMIT $2",
+
   // --- compare_designs -------------------------------------------------------
   // Params: $1 org (each).
   flatCustomerCities: `

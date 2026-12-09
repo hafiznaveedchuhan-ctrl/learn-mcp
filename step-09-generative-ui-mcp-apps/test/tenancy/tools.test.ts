@@ -26,7 +26,7 @@ const refused = (res: RpcResult<ToolResult>) => res.error !== undefined || res.r
 const tool = (who: Company, name: string, args: Record<string, unknown> = {}) => callTool(who.admin.conn.token, name, args);
 
 describe("the tool list itself", () => {
-  it("is exactly the 15 tools this suite and ../add-policy.test.ts cover", async () => {
+  it("is exactly the 16 tools this suite, ../add-policy.test.ts and ../widgets-order-form.test.ts cover", async () => {
     const res = await mcpRequest<{ tools: Array<{ name: string }> }>(c.karachi.admin.conn.token, "tools/list", {});
     expect((res.result?.tools ?? []).map((t) => t.name).sort()).toEqual([
       "add_policy_document", // step 08, Phase E (cross-company: add-policy.test.ts A6)
@@ -41,6 +41,7 @@ describe("the tool list itself", () => {
       "list_company_members",
       "list_my_companies",
       "list_orders",
+      "open_order_form", // step 09, Phase E (T1 here; E-T3/E-T4 in widgets-order-form.test.ts)
       "remove_member",
       "search_sales_policy", // step 08, Phase D (T5)
       "update_company_settings",
@@ -71,6 +72,7 @@ describe.each(DIRECTIONS)("%s", (direction) => {
       ]),
       ...["month", "product", "customer"].map((by): [string, Record<string, unknown>] => ["get_sales_summary", { by }]),
       ["list_orders", { limit: 25 }],
+      ["open_order_form", {}], // step 09, Phase E
     ];
     const all: string[] = [];
     for (const [name, args] of calls) {

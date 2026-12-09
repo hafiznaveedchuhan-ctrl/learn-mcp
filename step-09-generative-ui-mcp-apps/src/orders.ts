@@ -37,6 +37,39 @@ export interface CreatedOrder {
  */
 export class OrderInputError extends Error {}
 
+/** How many customers and products the order form lists at most (keeps the tool result small). */
+export const ORDER_FORM_LIMIT = 200;
+
+export interface OrderFormChoices {
+  customers: Array<{ customer: string; email: string; city: string }>;
+  products: Array<{ product: string; price: number }>;
+  /** True when a list had more than ORDER_FORM_LIMIT rows and was cut. */
+  truncated: boolean;
+}
+
+/**
+ * The order form's drop-down choices for ONE company (db.orgId, from the
+ * verified token). Names, emails and cities are user-typed text, so they are
+ * wrapped «like this» for the model, as in every other tool result.
+ * Fetches one extra row per list to learn whether it was cut.
+ */
+export async function orderFormChoices(db: TenantDb): Promise<OrderFormChoices> {
+  const customers = await db.query<{ customer: string; email: string; city: string | null }>(QUERIES.orderFormCustomers, [
+    db.orgId,
+    ORDER_FORM_LIMIT + 1,
+  ]);
+  const products = await db.query<{ product: string; price: number }>(QUERIES.orderFormProducts, [db.orgId, ORDER_FORM_LIMIT + 1]);
+  return {
+    customers: customers.slice(0, ORDER_FORM_LIMIT).map((c) => ({
+      customer: asUserData(c.customer),
+      email: asUserData(c.email),
+      city: asUserData(c.city ?? ""),
+    })),
+    products: products.slice(0, ORDER_FORM_LIMIT).map((p) => ({ product: asUserData(p.product), price: Number(p.price) })),
+    truncated: customers.length > ORDER_FORM_LIMIT || products.length > ORDER_FORM_LIMIT,
+  };
+}
+
 /** Today's date in UTC, YYYY-MM-DD: the default order date. */
 export function todayUtc(): string {
   return new Date().toISOString().slice(0, 10);

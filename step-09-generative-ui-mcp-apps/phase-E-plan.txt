@@ -1,0 +1,85 @@
+# Step 09, Phase E: OrderForm widget (open_order_form + create_order)
+
+After approval, this plan is saved as `step-09-generative-ui-mcp-apps/phase-E-plan.txt`, with a copy at `C:\Users\DELL\AppData\Local\Temp\claude\s\462307465529\scratchpad\step-09-phase-E-plan.txt`.
+
+## Context
+Phase D is committed: 252/252 tests in 33 files.
+
+Phase E lets a user create an order from a form in the chat. The learner chose **a new read-only tool, `open_order_form`**. It returns the company's customers and catalog products for drop-down lists, and it links `ui://stockroom/order-form.html`. The form then calls the **unchanged** `create_order` through `app.callServerTool`.
+
+So the server write path stays exactly as it is:
+- the company comes from the token;
+- membership is re-checked on every request;
+- the write happens inside `forTenant`;
+- no id is ever an input.
+
+## Server
+- **`src/queries.ts`: 2 new statements** (every SQL statement must live in QUERIES):
+  - `orderFormCustomers`: `SELECT name AS customer, email, city FROM public.customers WHERE org_id = $1 ORDER BY name LIMIT $2`
+  - `orderFormProducts`: `SELECT name AS product, price::float8 AS price FROM public.products WHERE org_id = $1 ORDER BY name LIMIT $2`
+- **`src/orders.ts`:** `orderFormChoices(db)` runs both queries with a limit of 200 each. It passes the rows through the same «» wrapping as other user text (`asUserData`), and it reports `truncated` when a list hits 200.
+- **`src/server.ts`: new `registerOpenOrderForm`:**
+  - It uses `registerAppTool`, with `_meta.ui.resourceUri = ORDER_FORM_URI`.
+  - The input is `z.object({})`, so it takes no company, user or other id.
+  - Annotations: `READ_ONLY`.
+  - It calls `requireIdentity` and then `forTenant`.
+  - Output: `{ customers: [{customer, email, city}], products: [{product, price}], max_lines: 20, truncated }`.
+  - The text fallback says how many customers and products there are, and that the user can also just tell the model the order, since `create_order` works without the form.
+  - The description tells the model to call it when the user wants to enter or create an order with a form.
+- **`src/widgets.ts`:** add `ORDER_FORM_URI = "ui://stockroom/order-form.html"`, import the built HTML, add it to `WIDGET_URIS`, and register it with `registerWidget` (reused).
+- **`create_order` is not changed.**
+
+## Widget: `widgets/src/order-form/` (`index.html`, `main.tsx`, `order-form.css`)
+- It reuses `useHostApp`, `toResultView` and `displayText` from `widgets/src/shared/host.ts`, plus `base.css`.
+- The data is checked with Zod.
+- **Values sent back:** `displayText()` removes the «» wrapper, so `create_order` gets the raw email and product name. Names that contained « or » become ‹ ›, and the server will then refuse them with its normal "Unknown product" error.
+- **Fields:**
+  - Customer: a `<select>` showing "Name · City", with the email as its value.
+  - Order date: `<input type="date">`, optional, with `max` set to today in UTC. Leaving it empty uses the server's default.
+  - Lines: each line has a product `<select>` and a quantity `<input type="number" min=1 max=1000>`.
+  - "Add line" stops at `max_lines`. Each line has a "Remove line" button.
+  - Every field has a `<label>`.
+- **Checks in the widget:** a customer is chosen, there is at least 1 line, quantities are 1–1000 whole numbers, and no product appears twice. Problems are shown in words next to the field. The server stays the real check.
+- **Estimated total:** catalog price × quantity, marked "estimate: the price is fixed when the order is saved".
+- **Two steps, so nothing is saved by accident:**
+  1. "Review order" shows a summary.
+  2. "Create order" (or "Back") calls `create_order`.
+  - The button is disabled while the call runs, because `create_order` isn't idempotent.
+- **Success:** a receipt with the order number, date, customer, lines and total from the result. The form locks, and a "Start another order" button resets it.
+  - Then `app.updateModelContext({ content: [{ type: "text", text: "The user created order SO-… with the order form …" }] })`, so the model knows. If the host doesn't support this, the error is ignored.
+- **Errors:** the server's own error text (unknown customer or product, future date, forbidden) is shown with `role="alert"` and the form stays filled. States are shown in words: loading, "No customers yet", "No products yet", and the list truncated at 200.
+- **Rendering:** React text only, host colours with fallbacks, no hard-coded white.
+
+## Tests (new `test/widgets-order-form.test.ts`, +4, and existing lists updated honestly)
+- **E-T1:** tools/list.
+  - `open_order_form` links `ORDER_FORM_URI` under both meta keys.
+  - `readOnlyHint` is true.
+  - Its input schema has no properties.
+- **E-T2:** resources/read of `ORDER_FORM_URI` is byte-identical for Karachi and Lahore, with the right mime type and no orgId in the page.
+- **E-T3:** cross-tenant, both directions. Rosa's `open_order_form` lists only Karachi's customers and products, never Lahore's marker or emails, and Ben's form never lists Karachi's.
+- **E-T4:** the widget's create path, cross-tenant.
+  - Rosa calls `create_order` with a customer email and a product taken from **Ben's** form result. It is refused with the "No customer…" or "Unknown product" message.
+  - Lahore's order count is unchanged.
+  - A control: Rosa's own form choices succeed.
+- **Updated, not new:**
+  - `test/sales.test.ts` and `test/tenancy/tools.test.ts` tool lists go from 15 to 16, adding `open_order_form`.
+  - Add `["open_order_form", {}]` to the T1 read-call list in `tenancy/tools.test.ts`.
+  - `test/widgets-orders.test.ts` C-T1: the linked tools are `get_sales_summary`, `list_orders` and `open_order_form`.
+  - S1, B-T1..B-T3 and C-T3 cover the new widget automatically.
+- **Target (corrected while coding): 252 + 6 = 258 tests in 34 files.** E-T3 and E-T4 run in both directions, so the new file has 6 tests, not 4. Loop-generated tests could shift the exact count. If they do, I'll report the measured number honestly.
+
+## Verification (the learner said every approval is "haan")
+1. `npm run build:widgets`: report all 3 sizes. Each must be under 600 KB.
+2. `npm run typecheck`.
+3. `npx vitest run test/widgets-order-form.test.ts test/widgets-orders.test.ts test/sales.test.ts test/tenancy/tools.test.ts test/tenancy/surfaces.test.ts`, unfiltered, with a prediction first.
+4. The full `npm test` in the background, with the filter. **Prediction: 258/258 in 34 files.**
+5. Add the RESULT to `phase-E-plan.txt` and the scratchpad copy, list the files to commit, then STOP.
+- Never: git writes, deploy, secret put, create, `--remote`, neonctl, or reading `.dev.vars` or `.env.*`.
+
+---------------------------------------------------------------------------
+## RESULT (2026-12-10, measured)
+- `npm run build:widgets`: `order-form.html` 465,405 bytes, `orders-table.html` 458,181 (unchanged), `sales-chart.html` 462,610 (unchanged). All under the 600 KB cap.
+- `npm run typecheck`: clean (Worker and widgets).
+- The 5 affected files: **42/42**.
+- Full `npm test`: **Test Files 34 passed (34), Tests 258 passed (258)**, Duration 938.14s. The corrected prediction of 258/258 in 34 files was met. (The first plan said 256; the new file has 6 tests, not 4, because E-T3 and E-T4 run in both directions.)
+- Not checked yet: how the form looks and behaves in a real host. That is the Claude and ChatGPT check after deploy (Phase H).

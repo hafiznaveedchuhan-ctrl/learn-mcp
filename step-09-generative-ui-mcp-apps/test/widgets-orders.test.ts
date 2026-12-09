@@ -35,7 +35,7 @@ describe("OrdersTable widget (Phase C)", () => {
     // The legacy key some hosts still read carries the same URI (registerAppTool writes both).
     expect(listOrders?._meta?.[RESOURCE_URI_META_KEY]).toBe(ORDERS_TABLE_URI);
     const linked = tools.filter((t) => t._meta?.ui?.resourceUri !== undefined || t._meta?.[RESOURCE_URI_META_KEY] !== undefined);
-    expect(linked.map((t) => t.name).sort()).toEqual(["get_sales_summary", "list_orders"]);
+    expect(linked.map((t) => t.name).sort()).toEqual(["get_sales_summary", "list_orders", "open_order_form"]);
   });
 
   it("C-T2. resources/read: the built page, MCP Apps mime type, byte-identical for both companies", async () => {

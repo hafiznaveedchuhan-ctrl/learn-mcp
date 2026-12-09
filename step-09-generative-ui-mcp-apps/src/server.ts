@@ -5,7 +5,7 @@ import { CompanyActionError, INVITATION_TTL_MS, MAX_COMPANIES, inviteMember, myC
 import { requireIdentity, type CallContext } from "./identity";
 import { currencySchema, fiscalMonthSchema, getSettings, settingsSchema, thresholdSchema, updateSettings } from "./settings";
 import { listCompanyMembers, MAX_MEMBERS } from "./members";
-import { OrderInputError, createOrder, todayUtc } from "./orders";
+import { ORDER_FORM_LIMIT, OrderInputError, createOrder, orderFormChoices, todayUtc } from "./orders";
 import {
   BUSINESS_QUESTIONS,
   COMPARISONS,
@@ -26,7 +26,7 @@ import { ABSTAIN_MESSAGE, MAX_PASSAGES, NO_MATCH_MESSAGE, THRESHOLD, findProduct
 import { forTenant, tenantLog } from "./tenant";
 import { asUserData } from "./user-data";
 import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
-import { ORDERS_TABLE_URI, SALES_CHART_URI, registerWidgetResources } from "./widgets";
+import { ORDERS_TABLE_URI, ORDER_FORM_URI, SALES_CHART_URI, registerWidgetResources } from "./widgets";
 
 /**
  * Builds a fresh MCP server for ONE request.
@@ -52,6 +52,7 @@ export function createServer(): McpServer {
   registerListOrders(server);
   registerGetSalesSummary(server);
   registerCreateOrder(server);
+  registerOpenOrderForm(server); // step 09, Phase E
   registerListCompanyMembers(server);
   // Step 07, Phase E: the company's settings and people.
   registerListMyCompanies(server);
@@ -501,6 +502,59 @@ function registerCreateOrder(server: McpServer): void {
         `create_order: created ${order.order_number} on ${order.order_date} for ${order.customer}, ` +
         `${order.lines.length} line(s), total ${order.total}. ${USER_DATA_NOTE} ${JSON.stringify(order.lines)}`;
       return { content: [{ type: "text", text }], structuredContent: { ...order } };
+    },
+  );
+}
+
+/**
+ * Step 09, Phase E: opens the order form. Read-only: it only lists the
+ * company's customers and products for the form's drop-downs. The form then
+ * asks the host to call create_order (callServerTool), so the write goes
+ * through create_order's own checks, exactly like a model call.
+ */
+function registerOpenOrderForm(server: McpServer): void {
+  registerAppTool(
+    server,
+    "open_order_form",
+    {
+      title: "Open the order form",
+      description:
+        "Show an order form so the user can pick a customer and products and enter quantities themselves. Use it when " +
+        "the user wants to enter or create an order with a form. It saves nothing: the user reviews the order in the " +
+        "form and presses Create order, which calls create_order. Returns the company's customers (name, email, city) " +
+        `and catalog products (name, current price), at most ${ORDER_FORM_LIMIT} of each. ` +
+        "Clients that show apps display the result as an interactive order form; in other clients, ask the user for " +
+        "the order details and call create_order.",
+      _meta: { ui: { resourceUri: ORDER_FORM_URI } },
+      inputSchema: z.object({}),
+      outputSchema: z.object({
+        customers: z.array(z.object({ customer: z.string(), email: z.string(), city: z.string() })),
+        products: z.array(z.object({ product: z.string(), price: z.number() })),
+        max_lines: z.number().int(),
+        truncated: z.boolean(),
+      }),
+      annotations: READ_ONLY,
+    },
+    async (_args, ctx) => {
+      // The company comes ONLY from the verified token (forTenant reads it).
+      requireIdentity(ctx);
+      let choices;
+      try {
+        choices = await forTenant(ctx, (db) => orderFormChoices(db));
+      } catch (error) {
+        return databaseError("open_order_form", error, ctx);
+      }
+      const cut = choices.truncated ? ` Only the first ${ORDER_FORM_LIMIT} of each are listed.` : "";
+      const text =
+        `open_order_form: ${choices.customers.length} customer(s) and ${choices.products.length} product(s) to choose from.${cut} ` +
+        "The user fills in the form and presses Create order; nothing is saved until then. " +
+        "Without the form, ask the user for the customer's email and the lines, then call create_order. " +
+        `${USER_DATA_NOTE} ` +
+        JSON.stringify({ customers: choices.customers, products: choices.products });
+      return {
+        content: [{ type: "text", text }],
+        structuredContent: { ...choices, max_lines: MAX_ORDER_LINES },
+      };
     },
   );
 }
