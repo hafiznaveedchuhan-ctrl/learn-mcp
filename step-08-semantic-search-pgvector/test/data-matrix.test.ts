@@ -169,6 +169,8 @@ describe("data matrix: the database (as the connector, acting as company A)", ()
       "public.customers",
       "public.order_items",
       "public.orders",
+      "public.policy_documents", // step 08, Phase B (0009)
+      "public.policy_passages", // step 08, Phase B (0009)
       "public.products",
       "staging.flat_sales",
       "staging.order_lines_2nf",
@@ -204,17 +206,19 @@ describe("data matrix: the database (as the connector, acting as company A)", ()
     });
     expect(leaks).toEqual([]);
     expect(control).toEqual([]);
-    // The control covers the seven tables the tools read.
+    // The control covers the nine tables the tools read (seven until step 08 Phase B).
     expect(readable()).toEqual([
       "public.categories",
       "public.company_settings",
       "public.customers",
       "public.order_items",
       "public.orders",
+      "public.policy_documents",
+      "public.policy_passages",
       "public.products",
       "staging.flat_sales",
     ]);
-    // 10 tables x 4 checks (9 until step 07 Phase E), each in its own savepoint: many round trips from this
+    // 12 tables x 4 checks (10 until step 08 Phase B), each in its own savepoint: many round trips from this
     // machine to Neon (measured: 41 s in one run, over 60 s in a slower one).
   }, 120_000);
 

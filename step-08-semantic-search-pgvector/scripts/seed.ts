@@ -31,6 +31,8 @@ const ORG_ID_SHAPE = /^[A-Za-z0-9_-]{8,64}$/;
 export interface SeedCounts {
   categories: number;
   products: number;
+  /** Step 08: existing products whose missing description was filled from demo-company this run. */
+  descriptions: number;
   customers: number;
   orders: number;
   order_items: number;
@@ -88,7 +90,7 @@ async function setTenant(client: Queryable, orgId: string): Promise<void> {
   await client.query("SELECT set_config('app.tenant_id', $1, true)", [orgId]);
 }
 
-/** Copies demo-company's rows into `orgId`. Returns how many rows were INSERTED this run, per table. */
+/** Copies demo-company's rows into `orgId`. Returns how many rows were INSERTED this run, per table (descriptions: how many were filled in). */
 export async function seedCompany(client: Queryable, orgId: string): Promise<SeedCounts> {
   assertSeedTarget(orgId);
 
@@ -99,8 +101,8 @@ export async function seedCompany(client: Queryable, orgId: string): Promise<See
     const demo = DEMO_ORG_ID;
     const categories = (await client.query<{ name: string }>("SELECT name FROM public.categories WHERE org_id = $1", [demo])).rows;
     const products = (
-      await client.query<{ name: string; category: string; price: string }>(
-        `SELECT p.name, c.name AS category, p.price::text AS price
+      await client.query<{ name: string; category: string; price: string; description: string | null }>(
+        `SELECT p.name, c.name AS category, p.price::text AS price, p.description
          FROM public.products p
          JOIN public.categories c ON c.org_id = p.org_id AND c.category_id = p.category_id
          WHERE p.org_id = $1`,
@@ -152,14 +154,37 @@ export async function seedCompany(client: Queryable, orgId: string): Promise<See
          ON CONFLICT (org_id, name) DO NOTHING`,
         [orgId, categories.map((c) => c.name)],
       ),
+      // Step 08: the description (migration 0009) is copied too. Its
+      // embedding is NOT: each company's vectors are made by the embed script.
       products: await count(
         client,
-        `INSERT INTO public.products (org_id, name, category_id, price)
-         SELECT $1, d.name, tc.category_id, d.price
-         FROM unnest($2::text[], $3::text[], $4::numeric[]) AS d (name, category, price)
+        `INSERT INTO public.products (org_id, name, category_id, price, description)
+         SELECT $1, d.name, tc.category_id, d.price, d.description
+         FROM unnest($2::text[], $3::text[], $4::numeric[], $5::text[]) AS d (name, category, price, description)
          JOIN public.categories tc ON tc.org_id = $1 AND tc.name = d.category
          ON CONFLICT (org_id, name) DO NOTHING`,
-        [orgId, products.map((p) => p.name), products.map((p) => p.category), products.map((p) => p.price)],
+        [
+          orgId,
+          products.map((p) => p.name),
+          products.map((p) => p.category),
+          products.map((p) => p.price),
+          products.map((p) => p.description),
+        ],
+      ),
+      // Step 08: a company seeded BEFORE 0009 already has its products, so the
+      // INSERT above skips them. Fill only the descriptions that are still
+      // missing, matched by name; a product the company renamed or added
+      // itself stays without one. Runs after the INSERT (object order).
+      descriptions: await count(
+        client,
+        `UPDATE public.products t
+            SET description = d.description
+           FROM unnest($2::text[], $3::text[]) AS d (name, description)
+          WHERE t.org_id = $1
+            AND t.name = d.name
+            AND t.description IS NULL
+            AND d.description IS NOT NULL`,
+        [orgId, products.map((p) => p.name), products.map((p) => p.description)],
       ),
       customers: await count(
         client,
@@ -234,7 +259,7 @@ const FLAT_COLUMNS = [
   "quantity",
 ] as const;
 
-/** Runs one INSERT ... SELECT and returns how many rows it inserted. */
+/** Runs one INSERT ... SELECT (or UPDATE) and returns how many rows it wrote. */
 async function count(client: Queryable, insertSql: string, params: unknown[]): Promise<number> {
   const { rows } = await client.query<{ n: string }>(
     `WITH ins AS (${insertSql} RETURNING 1) SELECT count(*) AS n FROM ins`,

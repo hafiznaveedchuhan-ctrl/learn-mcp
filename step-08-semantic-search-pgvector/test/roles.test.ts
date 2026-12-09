@@ -98,6 +98,31 @@ describe("the connector role (stockroom_connector)", () => {
     expect(await connectorErrorCode("DELETE FROM public.company_settings")).toBe("42501");
   });
 
+  it("on the policy tables (step 08, 0009): documents SELECT/INSERT/UPDATE, passages SELECT/INSERT/DELETE; products stays read-only", async () => {
+    const { rows } = await withOwnerDb((c) =>
+      c.query<{ tbl: string; can_select: boolean; can_insert: boolean; can_update: boolean; can_delete: boolean }>(
+        `SELECT t AS tbl,
+                has_table_privilege($1, t, 'SELECT') AS can_select,
+                has_table_privilege($1, t, 'INSERT') AS can_insert,
+                has_table_privilege($1, t, 'UPDATE') AS can_update,
+                has_table_privilege($1, t, 'DELETE') AS can_delete
+         FROM unnest($2::text[]) AS t ORDER BY 1`,
+        [CONNECTOR_ROLE, ["public.policy_documents", "public.policy_passages", "public.products"]],
+      ),
+    );
+    expect(rows).toEqual([
+      // An upsert only: no tool removes a document.
+      { tbl: "public.policy_documents", can_select: true, can_insert: true, can_update: true, can_delete: false },
+      // A replace deletes and re-inserts passages; a passage is never edited in place.
+      { tbl: "public.policy_passages", can_select: true, can_insert: true, can_update: false, can_delete: true },
+      // Descriptions and embeddings are written by the owner's scripts, never by a tool.
+      { tbl: "public.products", can_select: true, can_insert: false, can_update: false, can_delete: false },
+    ]);
+    // Real attempts are refused, not just "0 rows".
+    expect(await connectorErrorCode("DELETE FROM public.policy_documents")).toBe("42501");
+    expect(await connectorErrorCode("TRUNCATE public.policy_passages")).toBe("42501");
+  });
+
   it("holds no privilege on any sequence (identity columns don't need one)", async () => {
     const { rows } = await withOwnerDb((c) =>
       c.query<{ seq: string }>(

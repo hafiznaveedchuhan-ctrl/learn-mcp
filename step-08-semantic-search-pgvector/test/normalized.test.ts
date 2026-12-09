@@ -225,7 +225,8 @@ describe("seed script (scripts/seed.ts)", () => {
   it("copies all of the demo company's data into a new company", async () => {
     const org = newOrgId("seedcopy");
     const inserted = await withDb((c) => seedCompany(c, org));
-    expect(inserted).toEqual({ categories: 4, products: 11, customers: 9, orders: 100, order_items: 200, flat_sales: 196 });
+    // descriptions: 0, because the INSERT already copied them (step 08); the backfill only fills missing ones.
+    expect(inserted).toEqual({ categories: 4, products: 11, descriptions: 0, customers: 9, orders: 100, order_items: 200, flat_sales: 196 });
     expect(await countsFor(org)).toEqual(await countsFor(DEMO));
   });
 
@@ -233,9 +234,46 @@ describe("seed script (scripts/seed.ts)", () => {
     const org = newOrgId("seedtwice");
     await withDb((c) => seedCompany(c, org));
     const second = await withDb((c) => seedCompany(c, org));
-    expect(second).toEqual({ categories: 0, products: 0, customers: 0, orders: 0, order_items: 0, flat_sales: 0 });
+    expect(second).toEqual({ categories: 0, products: 0, descriptions: 0, customers: 0, orders: 0, order_items: 0, flat_sales: 0 });
     expect(await countsFor(org)).toEqual({ categories: 4, products: 11, customers: 9, orders: 100, order_items: 200 });
   });
+
+  it("step 08: copies the 11 product descriptions (no embeddings), and a re-seed backfills only missing ones", async () => {
+    const org = newOrgId("seeddesc");
+    const described = () =>
+      withOwnerTenant(org, async (c) =>
+        (
+          await c.query<{ described: number; embedded: number }>(
+            `SELECT count(*) FILTER (WHERE description IS NOT NULL)::int AS described,
+                    count(description_embedding)::int AS embedded
+               FROM public.products WHERE org_id = $1`,
+            [org],
+          )
+        ).rows[0]!,
+      );
+
+    await withDb((c) => seedCompany(c, org));
+    expect(await described()).toEqual({ described: 11, embedded: 0 });
+
+    // Simulate a company seeded BEFORE 0009: the owner blanks its descriptions.
+    await withOwnerTenant(org, (c) => c.query("UPDATE public.products SET description = NULL WHERE org_id = $1", [org]));
+    expect(await described()).toEqual({ described: 0, embedded: 0 });
+
+    // A re-seed inserts no rows, but fills exactly the 11 missing descriptions...
+    const refill = await withDb((c) => seedCompany(c, org));
+    expect(refill).toEqual({ categories: 0, products: 0, descriptions: 11, customers: 0, orders: 0, order_items: 0, flat_sales: 0 });
+    expect(await described()).toEqual({ described: 11, embedded: 0 });
+    // ...and they match demo-company's, sentence for sentence.
+    const sentences = (orgId: string) =>
+      withOwnerTenant(orgId, async (c) =>
+        (await c.query<{ name: string; description: string }>("SELECT name, description FROM public.products WHERE org_id = $1 ORDER BY name", [orgId]))
+          .rows,
+      );
+    expect(await sentences(org)).toEqual(await sentences(DEMO));
+
+    // A third run has nothing left to fill.
+    expect((await withDb((c) => seedCompany(c, org))).descriptions).toBe(0);
+  }, 120_000);
 
   it("refuses demo-company and badly shaped ids as the target", async () => {
     await withDb(async (c) => {

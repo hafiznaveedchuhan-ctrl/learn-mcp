@@ -3,6 +3,9 @@
 import { SHARED_BINDING, type TenantBinding } from "../src/tenant-databases";
 import { withOwnerDb as withDb, setTenant } from "./owner-db";
 
+/** Step 08: a constant 1024-number vector for fixture passages (vector(1024), migration 0009). */
+const FIXTURE_VECTOR = `[${new Array<string>(1024).fill("0.5").join(",")}]`;
+
 /**
  * A small sales dataset whose answers are worked out BY HAND, inserted for one
  * company in both designs (the normalized tables and staging.flat_sales).
@@ -101,6 +104,24 @@ export async function insertKnownCompany(
          VALUES ($1, 'USD', 1, $2) ON CONFLICT (org_id) DO NOTHING`,
         [orgId, 100 * scale],
       );
+      // Step 08, Phase B: one policy document with two passages (marker text,
+      // a constant vector), so the data matrix's CONTROL and the no-WHERE
+      // checks also see the company's own rows in policy_documents and
+      // policy_passages. The vector is not a real embedding: these tests check
+      // who can see a row, not how well it matches.
+      await c.query("INSERT INTO public.policy_documents (org_id, document_id, title) VALUES ($1, 'discounts', $2) ON CONFLICT DO NOTHING", [
+        orgId,
+        named("Discount policy"),
+      ]);
+      for (const [line, content] of [
+        [1, named("Orders over 10 cartons get 5 percent off.")],
+        [2, named("Discounts never stack with a promotion.")],
+      ] as const) {
+        await c.query(
+          "INSERT INTO public.policy_passages (org_id, document_id, line, content, embedding) VALUES ($1, 'discounts', $2, $3, $4::vector) ON CONFLICT DO NOTHING",
+          [orgId, line, content, FIXTURE_VECTOR],
+        );
+      }
       await c.query("COMMIT");
     } catch (error) {
       await c.query("ROLLBACK");

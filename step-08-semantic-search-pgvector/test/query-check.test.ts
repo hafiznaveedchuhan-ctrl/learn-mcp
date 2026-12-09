@@ -26,13 +26,15 @@ beforeAll(async () => {
 });
 
 describe("query check: every business statement is tied to the company ($1)", () => {
-  it("finds the 10 business tables in the catalog", () => {
+  it("finds the 12 business tables in the catalog", () => {
     expect([...businessTables].sort()).toEqual([
       "public.categories",
       "public.company_settings", // step 07, Phase E (0008)
       "public.customers",
       "public.order_items",
       "public.orders",
+      "public.policy_documents", // step 08, Phase B (0009)
+      "public.policy_passages", // step 08, Phase B (0009)
       "public.products",
       "staging.flat_sales",
       "staging.order_lines_2nf",
