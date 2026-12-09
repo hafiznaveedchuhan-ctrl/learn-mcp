@@ -1,0 +1,13 @@
+-- 0006: the connector's first write privilege, for create_order only.
+--
+-- INSERT on orders and order_items, nothing else: no UPDATE, no DELETE, no
+-- TRUNCATE, and no writes to products, customers, categories or the staging
+-- tables. create_order reads the customer and the product price with the
+-- SELECT granted in 0005.
+--
+-- Sequences: order_id and the other keys are identity columns (GENERATED
+-- ALWAYS AS IDENTITY, migration 0004). PostgreSQL takes the next value of an
+-- identity column's own sequence as part of the INSERT, without checking any
+-- privilege on that sequence, so the connector needs NO sequence grant.
+-- test/create-order.test.ts proves it by inserting as the connector.
+GRANT INSERT ON public.orders, public.order_items TO stockroom_connector;
