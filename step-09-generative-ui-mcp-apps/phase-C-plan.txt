@@ -1,0 +1,104 @@
+# Step 09, Phase C: OrdersTable widget on list_orders (plan only; saved as phase-C-plan.txt after "haan")
+
+## Context
+Phase B is committed (581e402): the widget pipeline works, `pipeline-check.html` is 454,397 bytes, and the tests are 247/247.
+
+Phase C builds the first real widget, matching README prompt 4: an **OrdersTable** linked to `list_orders`, so the orders table renders in the chat with the tool's result.
+
+The tool's behaviour, input, output, tenancy and text fallback stay exactly as they are. Only the tool's metadata gains the `ui://` link, and the server gains one resource: the widget's HTML.
+
+**Rules, unchanged:**
+- No git writes.
+- No deploy, secret, create or `--remote`.
+- No reading `.env*` or `.dev.vars`.
+- One command at a time, each after your "haan".
+
+## What I read (facts the plan relies on)
+- **Installed `ext-apps@2.0.4` `./server`:**
+  - `registerAppTool(server, name, config, cb)` just calls `server.registerTool`. If `_meta.ui.resourceUri` is set, it also writes the same value under the legacy key `_meta["ui/resourceUri"]`.
+  - `registerAppResource(server, name, uri, config, cb)` is `server.registerResource(name, uri, { mimeType: RESOURCE_MIME_TYPE, ...config }, cb)`.
+  - `RESOURCE_MIME_TYPE` = `"text/html;profile=mcp-app"`.
+  - Both work with our SDK v2 `McpServer`.
+- **`list_orders`** (`src/server.ts:268`):
+  - The company comes only from the token, through `forTenant`.
+  - It returns a text summary plus `structuredContent { orders[], page { count, page_total }, next_cursor }`, with a limit of 1–25 rows.
+  - Rows: `order_number, order_date, customer, city, lines, total`. Names are wrapped «like this» by `clean()` as user data.
+  - Paging is a cursor tied to the filters.
+- **`test/tenancy/surfaces.test.ts` S1 says `resources/list` must expose NOTHING.** Adding the widget resource breaks that test on purpose, so S1 has to change (C4). S2, where guessed URIs such as `ui://settings` are rejected, stays as it is.
+
+---------------------------------------------------------------------------
+## C1. Server changes (`src/server.ts` and one new file)
+- **New `src/widgets.ts`.** It's the one place the server knows about widgets:
+  - `ORDERS_TABLE_URI = "ui://stockroom/orders-table.html"`;
+  - `import ordersTableHtml from "../widgets/dist/orders-table.html"` (the Text module rule from Phase B);
+  - `registerWidgetResources(server)`, which calls `registerAppResource(server, "Orders table", ORDERS_TABLE_URI, { description }, async () => ({ contents: [{ uri, mimeType: RESOURCE_MIME_TYPE, text: ordersTableHtml }] }))`.
+- **The HTML is the same static file for every company.** It holds no data; the data arrives only through the tool result. There's no `_meta.ui.csp`, so the default applies: block everything outside the page. The widget needs nothing from outside.
+- **`registerListOrders`** changes from `server.registerTool(...)` to `registerAppTool(server, ...)`. It's the same config, with `_meta: { ui: { resourceUri: ORDERS_TABLE_URI } }` added. The handler, the schemas, the text and `structuredContent` are unchanged. The description gets one sentence: "Clients that show apps display the result as an interactive orders table." Phase F refines the wording.
+- **`createServer()`** calls `registerWidgetResources(server)`.
+- **No company or user id anywhere in the input.** The widget's "Next page" button calls the same `list_orders`, so every call goes through `requireIdentity` and `forTenant`, exactly like a model call.
+
+## C2. The widget: `widgets/src/orders-table/` (index.html + main.tsx), plus `widgets/src/shared/`
+- **`shared/host.ts`** (not a widget, because it has no index.html):
+  - `useHostApp(name)`: a small React hook around `new App(...)`. Every handler is registered before `connect()`. It applies `applyDocumentTheme` and `applyHostStyleVariables` from `getHostContext()` and `onhostcontextchanged`, and exposes the last tool input, the last tool result and the `app`.
+  - `shared/base.css`: host CSS variables with fallbacks (`--color-text-primary` → `CanvasText`, `--color-border-default` → `GrayText`, and so on), a transparent background and `color-scheme: light dark`. **Nothing is hard-coded white.**
+- **OrdersTable:**
+  - A real `<table>` with a `<caption>` ("Orders, newest first") and `<th scope="col">` headers: Order, Date, Customer, City, Lines, Total. Numbers are right-aligned, with Total to 2 decimals.
+  - **States, shown as words:**
+    - "Loading orders…" before the result arrives;
+    - "No orders match these filters." for 0 rows;
+    - the tool's own error text when `isError`;
+    - "Couldn't load the next page: <text>" when paging fails.
+  - **Next page:** the button appears only when `next_cursor` isn't null. It calls `app.callServerTool({ name: "list_orders", arguments: { ...the filters from ontoolinput, cursor: next_cursor } })`, the host-mediated call from practice question 11. It's disabled while the call runs.
+  - **Page summary line** below the table: "10 orders on this page · page total 12,345.00".
+  - **Data:** `structuredContent` is checked with a small Zod schema (Zod is already in the bundle through ext-apps). If the shape is wrong, the widget shows the tool's text instead of a broken table.
+  - **«» markers:** the widget removes them before **display**. They're there to warn the model about user-typed text, and in a table they'd only be noise. The text is still rendered only by React (`{value}`), never as HTML.
+- **Remove `widgets/src/pipeline-check/`.** It was B's placeholder only. Test B-T4 is changed to import `orders-table.html` instead, and B-T1 to B-T3 cover every built widget automatically.
+- **`dev` script:** `npm run build:widgets && node --env-file=.env.local …wrangler.js dev`.
+
+## C3. Size
+The widget is measured after the build. If it comes out under about 480 KB, I'll propose a cap of measured size × 1.25 in place of 600 KB, and ask you first.
+
+## C4. Tests (+3, and S1 changed honestly)
+
+| # | File | Test |
+|---|---|---|
+| C-T1 | new `test/widgets-orders.test.ts` | `tools/list`: `list_orders._meta.ui.resourceUri` = `ui://stockroom/orders-table.html`, and `_meta["ui/resourceUri"]` is the same value. **Only** `list_orders` has a ui link in Phase C. |
+| C-T2 | same file | `resources/read` of that URI, for Karachi AND Lahore: one content item, `mimeType` = `RESOURCE_MIME_TYPE`, and `text` identical to the built HTML and **byte-identical for both companies** (no company data in the page). |
+| C-T3 | same file | Source scan of `widgets/src/**`: no `innerHTML`, `outerHTML`, `dangerouslySetInnerHTML`, `insertAdjacentHTML`, `document.write`, `eval(` or `new Function`. This is plan item G4, added early because it's cheap. |
+| S1 (changed) | `test/tenancy/surfaces.test.ts` | It was "resources/list exposes nothing". It becomes: "resources/list lists exactly the widget resources (`ui://stockroom/orders-table.html`), the **same list for both companies**, and prompts/list still exposes nothing". |
+| B-T4 (changed) | `test/widgets-build.test.ts` | Imports `orders-table.html` and checks that it contains "Orders". |
+
+- The existing `test/list-orders.test.ts` and the cross-tenant suites stay unchanged and must still pass. That proves the tool's output and the isolation didn't move.
+- **Target: 247 + 3 = 250 tests in 32 files.**
+- **The missing `[report]` line from B:** before the full run, I run `npx vitest run test/widgets-build.test.ts` **without** the filter, once, to see how Vitest prints `console.log` from workerd. Then I fix the full-run filter, or the test, so the size line shows.
+
+## C5. Order of work (each command after a "haan")
+1. Write C1 and C2, and remove `pipeline-check`. I show you the `src/server.ts` diff.
+2. `npm run build:widgets`: `orders-table.html` and its size.
+3. `npm run typecheck`.
+4. `npx vitest run test/widgets-build.test.ts test/widgets-orders.test.ts test/tenancy/surfaces.test.ts test/list-orders.test.ts`, unfiltered, so we see the `[report]` lines.
+5. The full `npm test` in the background. **Prediction: 250/250 in 32 files.**
+6. Optional, your choice: a local look with `npm run dev` plus MCP Inspector. **I haven't checked whether the Inspector renders MCP Apps**, so this only proves that the tool and the resource answer. The real rendering check is in Claude and ChatGPT after deploy (Phase H).
+
+Then STOP so you can commit.
+
+## Exit gate
+- `orders-table.html` built, self-contained and under the cap;
+- typecheck clean;
+- 250/250;
+- `list_orders` output byte-for-byte unchanged apart from `_meta` on `tools/list`;
+- the widget resource is the same for both companies;
+- no innerHTML-type sinks anywhere in `widgets/src`.
+
+## Files
+- **New:** `src/widgets.ts`, `widgets/src/shared/host.ts`, `widgets/src/shared/base.css`, `widgets/src/orders-table/index.html`, `widgets/src/orders-table/main.tsx`, `test/widgets-orders.test.ts`, `phase-C-plan.txt`
+- **Changed:** `src/server.ts` (registerListOrders and createServer), `package.json` (dev), `test/tenancy/surfaces.test.ts` (S1), `test/widgets-build.test.ts` (B-T4)
+- **Removed:** `widgets/src/pipeline-check/`
+
+---------------------------------------------------------------------------
+## RESULT (2026-12-10, measured)
+- `npm run build:widgets`: `orders-table.html` is 458,181 bytes (under the 600 KB cap).
+- `npm run typecheck`: clean.
+- The 4 affected files (C5.4): 22/22.
+- Full `npm test` (C5.5): **Test Files 32 passed (32), Tests 250 passed (250)**, Duration 916.98s. Prediction 250/250 in 32 files: met.
+- C5.6 (local `npm run dev` + Inspector): not run (optional).

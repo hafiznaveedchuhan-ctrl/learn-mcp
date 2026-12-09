@@ -25,6 +25,8 @@ import { replacePolicyDocument } from "./policy-store";
 import { ABSTAIN_MESSAGE, MAX_PASSAGES, NO_MATCH_MESSAGE, THRESHOLD, findProducts, searchPolicies } from "./search";
 import { forTenant, tenantLog } from "./tenant";
 import { asUserData } from "./user-data";
+import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
+import { ORDERS_TABLE_URI, registerWidgetResources } from "./widgets";
 
 /**
  * Builds a fresh MCP server for ONE request.
@@ -62,6 +64,8 @@ export function createServer(): McpServer {
   registerFindProducts(server);
   // Step 08, Phase E: admins add or replace a policy document.
   registerAddPolicyDocument(server);
+  // Step 09: MCP Apps widgets (src/widgets.ts), one static ui:// page each.
+  registerWidgetResources(server);
   return server;
 }
 
@@ -266,7 +270,12 @@ function registerCompareDesigns(server: McpServer): void {
 }
 
 function registerListOrders(server: McpServer): void {
-  server.registerTool(
+  // Step 09, Phase C: registerAppTool is registerTool plus the ui:// link in
+  // _meta (it also writes the legacy "ui/resourceUri" key). The handler,
+  // schemas, text and structuredContent are unchanged, so clients without MCP
+  // Apps still get the full answer as text.
+  registerAppTool(
+    server,
     "list_orders",
     {
       title: "List orders, a page at a time",
@@ -276,7 +285,9 @@ function registerListOrders(server: McpServer): void {
         "customer (part of the customer's name) and product (part of a product's name: orders containing it). " +
         "limit is the page size, 1 to 25 (default 10). When next_cursor is not null there are more orders: call again " +
         "with the SAME filters and cursor set to next_cursor. Don't page through everything to answer a total: use " +
-        "get_sales_summary for totals by month, product or customer.",
+        "get_sales_summary for totals by month, product or customer. " +
+        "Clients that show apps display the result as an interactive orders table.",
+      _meta: { ui: { resourceUri: ORDERS_TABLE_URI } },
       inputSchema: z.object({
         from: dateSchema("Start date").optional(),
         to: dateSchema("End date").optional(),

@@ -8,7 +8,7 @@
  * import, turned into a string by the default "Text" module rule for *.html.
  */
 import { describe, expect, it } from "vitest";
-import pipelineCheckHtml from "../widgets/dist/pipeline-check.html";
+import ordersTableHtml from "../widgets/dist/orders-table.html";
 
 /** Every widget folder (widgets/src/<name>/index.html), keyed by name. */
 const sourceEntries = import.meta.glob<string>("../widgets/src/*/index.html", { query: "?raw", import: "default", eager: true });
@@ -62,8 +62,9 @@ describe("widget build (Phase B)", () => {
   });
 
   it("B-T4. the Worker's own import gives the built HTML as a string (Text module rule in workerd)", () => {
-    expect(typeof pipelineCheckHtml).toBe("string");
-    expect(pipelineCheckHtml).toContain("Widget pipeline OK");
-    expect(pipelineCheckHtml).toBe(builtHtml("pipeline-check"));
+    // Phase C: the placeholder is gone; the first real widget proves the same rule.
+    expect(typeof ordersTableHtml).toBe("string");
+    expect(ordersTableHtml).toContain("Orders");
+    expect(ordersTableHtml).toBe(builtHtml("orders-table"));
   });
 });

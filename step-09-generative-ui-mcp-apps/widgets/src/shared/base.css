@@ -1,0 +1,55 @@
+/*
+ * Step 09: shared widget styles. Host CSS variables first (applyHostStyleVariables
+ * writes them), system colours as the fallback. Never a hard-coded white: the
+ * page is transparent and sits on the host's own card, in light or dark mode.
+ */
+:root {
+  color-scheme: light dark;
+  --ink: var(--color-text-primary, CanvasText);
+  --sub: var(--color-text-secondary, GrayText);
+  --line: var(--color-border-primary, var(--color-border-default, GrayText));
+  --danger: var(--color-text-danger, #c62828);
+  --radius: var(--border-radius-md, 6px);
+}
+
+html,
+body {
+  margin: 0;
+  background: transparent;
+  color: var(--ink);
+  font-family: var(--font-sans, system-ui, sans-serif);
+  font-size: 14px;
+}
+
+main {
+  padding: 8px 12px 12px;
+}
+
+.sub {
+  color: var(--sub);
+}
+
+/* Errors say so in words (role="alert"), the colour is only a second cue. */
+.error {
+  color: var(--danger);
+}
+
+button {
+  font: inherit;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 4px 12px;
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+button:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}

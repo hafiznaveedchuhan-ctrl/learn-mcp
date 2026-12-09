@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node --env-file=.env.local ./node_modules/wrangler/bin/wrangler.js dev",
+    "dev": "npm run build:widgets && node --env-file=.env.local ./node_modules/wrangler/bin/wrangler.js dev",
     "build:widgets": "node widgets/build.ts",
     "deploy": "npm run build:widgets && wrangler deploy",
     "test": "npm run build:widgets && vitest run",

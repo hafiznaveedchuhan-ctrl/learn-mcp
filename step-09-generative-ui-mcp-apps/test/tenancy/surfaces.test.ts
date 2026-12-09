@@ -1,6 +1,7 @@
 /**
  * Step 07, Phase F, attempts 2 and 3:
- *   S1 resources/list and prompts/list: the server exposes NONE (for both companies)
+ *   S1 resources/list: exactly the widget pages, the same for both companies
+ *      (step 09; before that: none). prompts/list: none
  *   S2 guessed resource URIs and prompt names are rejected, and leak nothing
  *   K1 KV: company A's requests never read or overwrite org:<B orgId>:settings
  *      (both directions)
@@ -9,6 +10,7 @@ import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { callTool, mcpRequest } from "../mcp-client";
 import { DIRECTIONS, mentions, pair, settingsRow, setupTwoCompanies, type TwoCompanies } from "./companies";
+import { WIDGET_URIS } from "../../src/widgets";
 
 let c: TwoCompanies;
 beforeAll(async () => {
@@ -16,20 +18,30 @@ beforeAll(async () => {
 }, 120_000);
 
 describe("resources and prompts", () => {
-  it("S1. resources/list and prompts/list expose nothing, for both companies", async () => {
+  // Step 09, Phase C: S1 used to say resources/list exposes NOTHING. The server
+  // now serves its widgets as ui:// resources: static pages with no company
+  // data. So S1 now proves the list is EXACTLY those widget URIs, the SAME
+  // list for both companies (nothing per company), and prompts stay empty.
+  it("S1. resources/list lists exactly the widget pages (same for both companies); prompts/list exposes nothing", async () => {
+    const lists: string[] = [];
     for (const company of [c.karachi, c.lahore]) {
-      for (const [method, field] of [
-        ["resources/list", "resources"],
-        ["prompts/list", "prompts"],
-      ] as const) {
-        const res = await mcpRequest<Record<string, unknown[]>>(company.admin.conn.token, method, {});
-        // Either an empty list, or "method not found" because the server registers no such capability.
-        const outcome = res.error ? `error ${res.error.code}` : `${(res.result?.[field] ?? []).length} item(s)`;
-        console.log(`[report] ${company.key} ${method}: HTTP ${res.status}, ${outcome}`);
-        if (res.error) expect(res.error.code, `${company.key} ${method}`).toBe(-32601);
-        else expect(res.result?.[field] ?? [], `${company.key} ${method}`).toEqual([]);
-      }
+      const resources = await mcpRequest<{ resources?: Array<{ uri: string; name: string }> }>(company.admin.conn.token, "resources/list", {});
+      expect(resources.error, `${company.key} resources/list`).toBeUndefined();
+      const uris = (resources.result?.resources ?? []).map((r) => r.uri).sort();
+      console.log(`[report] ${company.key} resources/list: HTTP ${resources.status}, ${uris.join(", ")}`);
+      expect(uris, `${company.key} resources/list`).toEqual([...WIDGET_URIS].sort());
+      expect(mentions(JSON.stringify(resources.result), company), `${company.key}: no company id in the list`).toBe(false);
+      lists.push(JSON.stringify(resources.result));
+
+      const prompts = await mcpRequest<Record<string, unknown[]>>(company.admin.conn.token, "prompts/list", {});
+      // Either an empty list, or "method not found" because the server registers no prompts.
+      const outcome = prompts.error ? `error ${prompts.error.code}` : `${(prompts.result?.prompts ?? []).length} item(s)`;
+      console.log(`[report] ${company.key} prompts/list: HTTP ${prompts.status}, ${outcome}`);
+      if (prompts.error) expect(prompts.error.code, `${company.key} prompts/list`).toBe(-32601);
+      else expect(prompts.result?.prompts ?? [], `${company.key} prompts/list`).toEqual([]);
     }
+    // Byte-identical for both companies: the list depends on no one.
+    expect(lists[0]).toBe(lists[1]);
   });
 
   it("S2. guessed resource URIs and prompt names are rejected, and nothing of the other company leaks", async () => {
@@ -44,13 +56,19 @@ describe("resources and prompts", () => {
         `org:${b.orgId}:settings`,
       ];
       for (const uri of uris) {
-        const res = await mcpRequest<unknown>(a.admin.conn.token, "resources/read", { uri });
+        // Step 09: send the Mcp-Name header the 2026-07-28 spec requires (= params.uri),
+        // so the server's real answer for an unknown URI is what this tests, not a
+        // missing-header refusal.
+        const res = await mcpRequest<unknown>(a.admin.conn.token, "resources/read", { uri }, uri);
+        console.log(`[report] ${direction} resources/read ${uri}: ${res.error ? `error ${res.error.code}` : "result"}`);
         expect(res.error, `${direction} resources/read ${uri}`).toBeDefined();
+        // Refused for being unknown, not for a header/body mismatch (-32020).
+        expect(res.error?.code, `${direction} resources/read ${uri}`).not.toBe(-32020);
         expect(res.result, `${direction} resources/read ${uri}`).toBeUndefined();
         expect(mentions(JSON.stringify(res), b), uri).toBe(false);
       }
       for (const name of ["summarize_notes", "sales_report", `report_${b.orgId}`]) {
-        const res = await mcpRequest<unknown>(a.admin.conn.token, "prompts/get", { name, arguments: {} });
+        const res = await mcpRequest<unknown>(a.admin.conn.token, "prompts/get", { name, arguments: {} }, name);
         expect(res.error, `${direction} prompts/get ${name}`).toBeDefined();
         expect(res.result, `${direction} prompts/get ${name}`).toBeUndefined();
       }
