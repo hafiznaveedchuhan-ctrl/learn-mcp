@@ -11,7 +11,8 @@
  * how close the best row was, so "no policies at all", "nothing close" and
  * "another company has a matching rule" all look the same.
  */
-import { QUERIES } from "./queries";
+// ".ts": the retrieval eval (scripts/, run by Node) imports this file too.
+import { QUERIES } from "./queries.ts";
 import type { TenantDb } from "./tenant";
 
 /**
@@ -55,17 +56,33 @@ export function vectorText(vector: number[]): string {
 /** Similarity for people and models: 3 decimals is plenty. */
 const round3 = (n: number) => Math.round(n * 1000) / 1000;
 
-/** The (up to three) passages at or above THRESHOLD, closest first. */
-export async function searchPolicies(db: TenantDb, vector: number[], model: string): Promise<PolicyPassage[]> {
-  const rows = await db.query<{ document_id: string; title: string; line: number; content: string; similarity: number }>(
-    QUERIES.searchPolicyPassages,
-    [db.orgId, vectorText(vector), model],
-  );
+/** One row of QUERIES.searchPolicyPassages, as the driver returns it. */
+export interface PassageRow {
+  document_id: string;
+  title: string;
+  line: number | string;
+  content: string;
+  similarity: number | string;
+}
+
+/**
+ * The ONE place the threshold is applied to policy passages: at or above
+ * `threshold`, at most three, closest first, similarity rounded. The tool and
+ * the retrieval eval (scripts/retrieval-eval.ts) both use it, so the eval
+ * scores exactly what the tool would return.
+ */
+export function applyThreshold(rows: PassageRow[], threshold: number = THRESHOLD): PolicyPassage[] {
   return rows
     .map((r) => ({ ...r, line: Number(r.line), similarity: Number(r.similarity) }))
-    .filter((r) => r.similarity >= THRESHOLD)
+    .filter((r) => r.similarity >= threshold)
     .slice(0, MAX_PASSAGES)
     .map((r) => ({ ...r, similarity: round3(r.similarity) }));
+}
+
+/** The (up to three) passages at or above THRESHOLD, closest first. */
+export async function searchPolicies(db: TenantDb, vector: number[], model: string): Promise<PolicyPassage[]> {
+  const rows = await db.query<Record<string, unknown> & PassageRow>(QUERIES.searchPolicyPassages, [db.orgId, vectorText(vector), model]);
+  return applyThreshold(rows);
 }
 
 /** The company's products whose description is at or above THRESHOLD, closest first. */

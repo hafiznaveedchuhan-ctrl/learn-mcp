@@ -1,0 +1,11 @@
+{
+  "test-hash-bow-v1": {
+    "threshold": 0.5,
+    "found": 2,
+    "answerable": 10,
+    "abstained": 2,
+    "abstainable": 2,
+    "measured_at": "2026-12-09"
+  },
+  "@cf/baai/bge-m3": null
+}

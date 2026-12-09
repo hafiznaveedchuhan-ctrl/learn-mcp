@@ -24,7 +24,13 @@ Decisions (my recommendation first):
        (document, line) is among the passages the tool would return (top 3,
        each >= THRESHOLD). An abstain question is CORRECT when nothing is
        returned. Two numbers: found 10/10 max, abstained 2/2 max.
-  F-D3 "CI" = npm test. The repo has no .github/workflows yet, and a GitHub
+  F-D3 CHANGED BY THE LEARNER: a GitHub Actions workflow now, at the repo
+       root, .github/workflows/step-08-retrieval.yml: typecheck, then
+       npm run eval:retrieval:offline (test embedder, in memory), which
+       exits non-zero on a drop, a THRESHOLD changed without re-measuring,
+       or a missing baseline. No secrets, no database, no Cloudflare, no
+       Neon. The npm test gate (Q3) stays as well.
+  (Old text, superseded:) "CI" = npm test. The repo has no .github/workflows yet, and a GitHub
        Actions run needs the test database's owner string as a repository
        secret. I recommend the gate lives in npm test now and the workflow
        comes with step 17 (testing and observability). Say if you want the

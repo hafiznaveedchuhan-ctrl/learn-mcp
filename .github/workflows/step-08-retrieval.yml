@@ -1,0 +1,36 @@
+# Step 08: the retrieval question set runs in CI with the test embedder
+# (README prompt 7). In memory: no secrets, no database, no Cloudflare, no Neon.
+name: step-08 retrieval eval
+
+on:
+  push:
+    paths:
+      - "step-08-semantic-search-pgvector/**"
+      - ".github/workflows/step-08-retrieval.yml"
+  pull_request:
+    paths:
+      - "step-08-semantic-search-pgvector/**"
+      - ".github/workflows/step-08-retrieval.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  retrieval:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: step-08-semantic-search-pgvector
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-08-semantic-search-pgvector/package-lock.json
+      - run: npm ci
+      - run: npm run typecheck
+      # Exits non-zero if found or abstained drops below evals/baseline.json,
+      # if THRESHOLD changed without re-measuring, or if there is no baseline.
+      - run: npm run eval:retrieval:offline

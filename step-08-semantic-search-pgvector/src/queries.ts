@@ -302,6 +302,17 @@ export const QUERIES = {
     ORDER BY p.description_embedding <=> $2::vector, p.name
     LIMIT $4`,
 
+  // Step 08, Phase F: search by WORDS, for the eval's comparison with search
+  // by meaning (scripts/eval-retrieval.ts). No tool uses it: hybrid search is
+  // added only if the measured numbers show it helps.
+  // Params: $1 org, $2 text[] patterns ('%word%', with % _ \ escaped), $3 limit.
+  productsByNameWords: `
+    SELECT p.name
+    FROM public.products p
+    WHERE p.org_id = $1 AND p.name ILIKE ALL ($2::text[])
+    ORDER BY p.name
+    LIMIT $3`,
+
   // --- Replacing a policy document (step 08, Phase E) ----------------------
   // Used by add_policy_document (inside forTenant) AND by the embed script
   // (scripts/embed-company.ts), so both write a document the same way. Run in
