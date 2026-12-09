@@ -1,0 +1,134 @@
+# Step 09, Phase H: deploy checklist + client test checklist (README prompt 7)
+
+After approval, this plan is saved as `step-09-generative-ui-mcp-apps/phase-H-plan.txt`, with a copy at `C:\Users\DELL\AppData\Local\Temp\claude\s\462307465529\scratchpad\step-09-phase-H-plan.txt`. That file **is** the checklist you follow.
+
+## Context
+Phase G is committed: 262/262 tests in 36 files, and the CI workflow is written.
+
+README prompt 7: "Deploy, then give me a test checklist for Claude (web and Desktop) and ChatGPT covering rendering, theming, tool callbacks and error states. Note anything that behaves differently between clients."
+
+This phase reuses step 08's proven Phase H deploy order (`step-08-semantic-search-pgvector/phase-H-plan.txt`), with every name changed to step 09.
+
+**Who runs what:** **you** run every `create`, `--remote`, `secret put`, deploy and seed or embed command in your own terminal. I never run those, never read `.env.*` or `.dev.vars`, and never print a secret. I give each command, then check the output you paste back.
+
+**Code changes in this phase:** only `wrangler.jsonc`. It gets your 4 real ids (you paste them), and then I update its comments that still say "PLACEHOLDER". No tests change.
+
+---------------------------------------------------------------------------
+## H1. Your pending hand tasks first (from PROGRESS.md)
+- **P1:** copy `.env.dev` and `.env.workers-ai` from step 08. (I check only that they exist, with Glob.)
+- **P2:** create `.env.step-09` with the OWNER string for Neon branch `step-09`: the direct host, no `-pooler`.
+- **P3:** `npm run db:migrate-all:step-09`. Expect "up to date": 0001–0011 came with the branch.
+- **P4:** `node --env-file=.env.step-09 scripts/set-connector-password.ts step-09`. It writes `.env.connector-step-09`.
+- **P5:** `.dev.vars` from `.dev.vars.example`, with a NEW `BETTER_AUTH_SECRET`. Only needed for a local `npm run dev`; you make it, I never open it.
+
+## H2. Deploy (you run each command; I check each output)
+- **D1, the pooler check:** it prints only yes or no. Both lines must say `set=true pooler=false`.
+  ```powershell
+  node --env-file=.env.connector-step-09 -e 'const a=process.env.CONNECTOR_DATABASE_URL??``; const b=process.env.CONNECTOR_DATABASE_URL_ENTERPRISE??``; console.log(`shared set=${a.length>0} pooler=${a.includes(`-pooler`)}; enterprise set=${b.length>0} pooler=${b.includes(`-pooler`)}`)'
+  ```
+- **D2, D1 (auth):**
+  - `node .\node_modules\wrangler\bin\wrangler.js d1 create learn-mcp-step-09-auth`. Note the id.
+  - Then `node .\node_modules\wrangler\bin\wrangler.js d1 migrations apply learn-mcp-step-09-auth --remote`, which applies 0001–0003.
+- **D3, KV:** `node .\node_modules\wrangler\bin\wrangler.js kv namespace create learn-mcp-step-09-settings`. Answer NO to "add binding". Note the id.
+- **D4, Hyperdrive ×2,** with caching off. The string is read from the file and never printed:
+  ```powershell
+  $conn = ((Get-Content .env.connector-step-09 | Where-Object { $_ -like 'CONNECTOR_DATABASE_URL=*' }) -replace '^CONNECTOR_DATABASE_URL=', '').Trim().Trim('"')
+  node .\node_modules\wrangler\bin\wrangler.js hyperdrive create learn-mcp-step-09 --connection-string="$conn" --caching-disabled
+  $conn = ((Get-Content .env.connector-step-09 | Where-Object { $_ -like 'CONNECTOR_DATABASE_URL_ENTERPRISE=*' }) -replace '^CONNECTOR_DATABASE_URL_ENTERPRISE=', '').Trim().Trim('"')
+  node .\node_modules\wrangler\bin\wrangler.js hyperdrive create learn-mcp-step-09-enterprise --connection-string="$conn" --caching-disabled
+  Remove-Variable conn
+  ```
+- **D5, paste the 4 ids** (UTF-8, no BOM; ids are not secrets):
+  ```powershell
+  $f = (Resolve-Path .\wrangler.jsonc).Path; $t = [IO.File]::ReadAllText($f)
+  $t = $t.Replace('REPLACE_WITH_STEP_09_D1_ID','<D1_ID>').Replace('REPLACE_WITH_STEP_09_SETTINGS_KV_ID','<KV_ID>').Replace('REPLACE_WITH_STEP_09_ENTERPRISE_HYPERDRIVE_ID','<HD_ENTERPRISE_ID>').Replace('REPLACE_WITH_STEP_09_HYPERDRIVE_ID','<HD_SHARED_ID>')
+  [IO.File]::WriteAllText($f, $t)
+  ```
+  - Then I re-read `wrangler.jsonc`, check that no `REPLACE_WITH` is left and that the two Hyperdrive ids differ, and update the "PLACEHOLDER" comments.
+- **D6, a fresh secret**, piped and never shown:
+  ```powershell
+  $b = New-Object byte[] 32; [System.Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($b)
+  [Convert]::ToBase64String($b) | node .\node_modules\wrangler\bin\wrangler.js secret put BETTER_AUTH_SECRET
+  Remove-Variable b
+  ```
+- **D7, deploy:**
+  - First `npm run typecheck`.
+  - Then `npm run deploy`. It builds the 3 widgets first, which is why it isn't the bare `wrangler deploy`.
+  - The output must list AUTH_DB, SETTINGS_CACHE, HYPERDRIVE, HYPERDRIVE_ENTERPRISE (two different ids), AI and BETTER_AUTH_URL.
+- **D8, the 401 check:** `curl.exe -i -X POST https://learn-mcp-step-09.hafiznaveedchuhan.workers.dev/mcp`. Expect `401` and `WWW-Authenticate … resource_metadata=…/.well-known/oauth-protected-resource/mcp`.
+
+## H3. Two live companies (the same order as step 08)
+- **L1:** Rosa, in claude.ai → Settings → Connectors → add `<URL>/mcp` → create account `rosa@karachi-traders.example`. Run no tools yet.
+- **L2:** Ben. Clear the site's cookies, then in ChatGPT → Plugins (custom MCP server) add `<URL>/mcp` → create `ben@lahore-supplies.example`. Run no tools as Ben yet.
+  - **If ChatGPT signs in as the wrong person:** `node .\node_modules\wrangler\bin\wrangler.js d1 execute learn-mcp-step-09-auth --remote --command "DELETE FROM session"`, clear cookies, reconnect, then check that Claude still works.
+- **L3, read the ids:**
+  ```powershell
+  node .\node_modules\wrangler\bin\wrangler.js d1 execute learn-mcp-step-09-auth --remote --command "SELECT o.id, o.name, u.email, m.role FROM organization o JOIN member m ON m.organizationId = o.id JOIN user u ON u.id = m.userId ORDER BY u.email"
+  ```
+- **L4, rename the companies:** `UPDATE organization SET name = 'Karachi Traders' WHERE id = '<KARACHI_ORG_ID>'; UPDATE organization SET name = 'Lahore Supplies' WHERE id = '<LAHORE_ORG_ID>'`, run with the same `d1 execute --remote`.
+- **L5, set the tier BEFORE seeding:** `node scripts/set-tier.ts <LAHORE_ORG_ID> enterprise --remote` prints a command; run it. Expect `enterprise | HYPERDRIVE_ENTERPRISE`.
+- **L6, seed:**
+  - `npm run db:seed:step-09 -- <KARACHI_ORG_ID> shared`
+  - `npm run db:seed:step-09 -- <LAHORE_ORG_ID> enterprise`
+- **L7, embed:**
+  - `npm run embed:step-09 -- <KARACHI_ORG_ID> shared karachi-traders`
+  - `npm run embed:step-09 -- <LAHORE_ORG_ID> enterprise lahore-supplies`
+
+## H4. Client test checklist: Claude web, Claude Desktop, ChatGPT
+Run each row as Rosa in Claude (web, then Desktop) and as Ben in ChatGPT. Record ✓, ✗ or "different", with a one-line note. **Nothing here is verified yet: the results column is yours to fill in.**
+
+**Choosing the widget (Phase F prompts):**
+
+| # | Prompt | Expected |
+|---|---|---|
+| P1 | "Show me our latest orders." | list_orders → OrdersTable |
+| P2 | "Chart our revenue by month for 2026." | get_sales_summary (month) → SalesChart |
+| P3 | "I want to enter a new order myself." | open_order_form → OrderForm |
+| P4 | "Who are our top 5 customers? Show it visually." | get_sales_summary (customer) → SalesChart |
+| P5 | "Create an order for <a customer email from P3's form>: 2 × <a product>." | create_order directly, no form |
+
+**Rendering:**
+- R1: each widget appears inline, with no blank frame and no scrollbar fighting.
+- R2: the table has a caption and 6 columns, and numbers are right-aligned.
+- R3: the chart's bars have their values written as text, and "Show as table" opens.
+- R4: the form's drop-downs list only your own company's customers and products.
+
+**Theming:**
+- T1: switch the client to dark mode. Text stays readable and nothing is white-on-white.
+- T2: bars use the host's accent colour (or the system link colour).
+- T3: keyboard focus rings are visible.
+
+**Tool callbacks (widget → host → server):**
+- C1: "Next page" in the table loads page 2, and the caption says "page 2".
+- C2: the chart's "By product" and "By customer" buttons switch the chart, and "(shown)" moves.
+- C3: the form: Review, then Create order. A receipt shows an SO-… number, and a new `list_orders` shows that order.
+- C4: after C3, ask "what order did I just create?" The model should know (`updateModelContext`). **Hosts may not support this: record what happens.**
+
+**Error states:**
+- E1: "Show orders from customer zzz". The table says "No orders match these filters."
+- E2: "Chart revenue by month from 2020-01-01 to 2020-12-31". The chart says "No sales in this range."
+- E3: press Review order with nothing chosen. The form shows "Choose a customer." and "Choose a product." in words.
+- E4: a stale page. Ask Ben's question in Rosa's chat ("show orders from <Lahore customer>"). You should get nothing from Lahore (tenant isolation).
+
+**Client differences: record what you SEE, don't assume.** These are the things most likely to differ:
+- whether ChatGPT renders MCP Apps widgets at all, or only shows the text fallback;
+- whether a widget's `callServerTool` asks you to approve the call first;
+- whether `updateModelContext` reaches the model;
+- the widget's height, border and dark-mode colours;
+- whether Claude Desktop matches Claude web.
+
+**Screenshots:** save `claude.png` and `chatgpt.png` in the step folder, each showing at least one widget (or ChatGPT's text fallback, if that's what it does). Crop out anything private.
+
+## H5. After the live tests
+- I re-run `npm run typecheck` and the full `npm test` with the real ids in `wrangler.jsonc`. **Prediction: 262/262 in 36 files**: the tests use local bindings, so the ids don't matter to them.
+- **Files to commit:** `wrangler.jsonc` (real ids and updated comments), `phase-H-plan.txt`, `claude.png`, `chatgpt.png`, and your NOTES.md.
+- **Your own NOTES.md items** (I never write them): the live URL, the one-Neon-branch decision, the H4 results and the client differences, the four questions, the reflection, the practice answers, and the tag `step-09-done` in GitHub Desktop.
+- Never commit: `.env.*`, `.dev.vars`, `HANDOFF.md`, `PROGRESS.md`.
+
+## Verification
+- D8: 401 without a token.
+- P1–P4 each show the expected widget in Claude.
+- C1–C3 work.
+- E1–E4 show their messages.
+- `wrangler.jsonc` has no `REPLACE_WITH`.
+- 262/262 after the ids are pasted.
