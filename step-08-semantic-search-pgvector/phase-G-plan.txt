@@ -1,0 +1,61 @@
+# Step 08, Phase G: set THRESHOLD = 0.62 from the real bge-m3 run
+
+## Context
+THRESHOLD = 0.5 in `src/search.ts` was a placeholder. The learner's real bge-m3 run on step-08-dev measured:
+- found 10/10 at every threshold up to 0.65;
+- abstained 0/2 at 0.5, and 2/2 from 0.60;
+- the gap runs from 0.570 (highest off-topic top-1, K6) to 0.669 (lowest right passage, L4);
+- products: search by meaning and search by words both found all 3 product questions.
+
+The learner chose **THRESHOLD = 0.62** ("haan"), the middle of the gap, with about 0.05 of margin on each side. Hybrid search is **not** built. Both baselines must be re-measured at 0.62, and the full test run must stay at 242/242.
+
+Rules: ask before every command, one at a time. No git, deploy, `--remote`, secret, create or neonctl. Never read `.env.*` or `.dev.vars`. NOTES.md is the learner's to write.
+
+## Two risks found while planning (read before approving)
+1. **find_products uses the same THRESHOLD** (`src/search.ts:96`). The product comparison printed top-1 matches *before* any threshold. If any of the three "meaning" similarities is below 0.62, `find_products` would return nothing for that question in production, even though the top-1 was right.
+   → **Gate G0:** the learner pastes the 3 product lines (`"Saffron 10g": meaning -> … (0.xxx); words -> …`). If all three are ≥ 0.62, go on. If not, stop: a separate product threshold would be a new decision.
+2. **Some tests check test-embedder scores against the real THRESHOLD:** `test/search.test.ts` S1, S2, S5 and `test/add-policy.test.ts` A1. They passed at 0.5, but their test-embedder scores aren't visible (`[report]` lines are filtered out). At 0.62 some may fall below.
+   → After the edit, run **only those two files** first (about 2–3 minutes) before the full run. If any fails: give the test names and a diagnosis, and fix nothing without "haan".
+
+## Steps
+**G0 (learner):** paste the 3 product lines with their similarities. Check: each meaning similarity ≥ 0.62.
+
+**G1 (edit, 2 files, nothing else):**
+- `src/search.ts`: change `export const THRESHOLD = 0.5;` to `0.62`, and replace the PLACEHOLDER comment with the measured facts: bge-m3, step-08-dev, 2026-12-09, found 10/10 up to 0.65, abstained 2/2 from 0.60, gap 0.570 (K6) to 0.669 (L4), 0.62 is the middle, and it applies to both tools.
+- `scripts/eval-retrieval.ts`: a short comment above `PRODUCT_CODE_QUESTIONS` recording the hybrid decision ("not built: meaning and words both found all 3", plus the measured similarities from G0).
+
+**G2:** ask, then run `npm run typecheck` (filtered for errors).
+
+**G3 (the learner runs these two in their own window and pastes the output):**
+```powershell
+Set-Location "C:\Users\DELL\Desktop\hafiz naveed uddin\learn-mcp\step-08-semantic-search-pgvector"; npm run eval:retrieval:offline -- --write-baseline
+Set-Location "C:\Users\DELL\Desktop\hafiz naveed uddin\learn-mcp\step-08-semantic-search-pgvector"; npm run eval:retrieval:dev -- --write-baseline
+```
+Predictions:
+- offline: found 2/10, abstained 2/2 at 0.62 (K2 0.732 and L2 0.676 are still above it);
+- dev: found 10/10, abstained 2/2 at 0.62.
+
+Then I read `evals/baseline.json` and confirm both entries say threshold 0.62.
+
+**G4:** ask, then run `npm run eval:retrieval:offline` without `--write-baseline`. It should print "Not worse than the baseline" and exit 0. This is the same check CI runs.
+
+**G5:** ask, then run the quick check:
+`npx vitest run test/search.test.ts test/add-policy.test.ts`, filtered. Prediction: all pass. If any fails: stop and diagnose.
+
+**G6:** ask, then run the full `npm test` in the background, filtered, and ask before reading the output. Target: **242/242 in 30 files**.
+
+**G7: stop and list the files to commit:**
+- If Phase F isn't committed yet: `.github/workflows/step-08-retrieval.yml`, `evals/retrieval.json`, `scripts/retrieval-eval.ts`, `test/retrieval-eval.test.ts`, `src/queries.ts`, `package.json`, `phase-F-plan.txt`.
+- Phase G: `src/search.ts`, `scripts/eval-retrieval.ts`, `evals/baseline.json` (and `phase-G-plan.txt` if it is written).
+- Never: `HANDOFF.md`, `PROGRESS.md`, `.env.*`, `.dev.vars`.
+- Learner's own NOTES.md items: the threshold numbers and reasoning, "hybrid not needed" with the product numbers, and "the CI baseline is the test embedder (a regression gate); the real numbers are bge-m3".
+
+## Verification
+- typecheck clean;
+- both baselines at 0.62 in `evals/baseline.json`;
+- the offline eval exits 0;
+- search and add-policy tests pass;
+- the full run is 242/242;
+- after the push, the GitHub Actions run "step-08 retrieval eval" is green.
+
+Note: plan mode lets me write only this file. After approval, I first save the same text as `phase-G-plan.txt` in the step folder and as a copy in the scratchpad.

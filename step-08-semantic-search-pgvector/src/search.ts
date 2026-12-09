@@ -16,10 +16,16 @@ import { QUERIES } from "./queries.ts";
 import type { TenantDb } from "./tenant";
 
 /**
- * PLACEHOLDER: a guess, not a measured value. Phase G runs the retrieval
- * question set with bge-m3 and sets this one number. Used by both tools.
+ * MEASURED (Phase G, 2026-12-09): bge-m3 on step-08-dev, the 12-question set
+ * in evals/retrieval.json (npm run eval:retrieval:dev).
+ *   found 10/10 at every threshold up to 0.65; abstained 0/2 at 0.50, 2/2 from 0.60.
+ *   Gap: highest off-topic top-1 0.570 (K6), lowest right passage 0.669 (L4).
+ *   0.62 is the middle of the gap: about 0.05 of margin on each side.
+ * Used by BOTH tools. find_products' three product-code questions scored
+ * 0.646, 0.672 and 0.712, all above it. Re-measure both baselines
+ * (evals/baseline.json) whenever this changes: CI fails until you do.
  */
-export const THRESHOLD = 0.5;
+export const THRESHOLD = 0.62;
 
 /** At most this many passages per search (the SQL says LIMIT 3 too). */
 export const MAX_PASSAGES = 3;

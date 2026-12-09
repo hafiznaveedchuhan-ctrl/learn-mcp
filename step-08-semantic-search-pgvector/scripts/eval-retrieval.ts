@@ -51,7 +51,14 @@ import { restEmbedder } from "./workers-ai-rest.ts";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SET_FILE = join(ROOT, "evals", "retrieval.json");
 const BASELINE_FILE = join(ROOT, "evals", "baseline.json");
-/** Three product-code style questions: search by meaning vs search by words (Phase G decides about hybrid). */
+/**
+ * Three product-code style questions: search by meaning vs search by words.
+ * Phase G decision (2026-12-09, bge-m3 on step-08-dev): hybrid search NOT built.
+ * Meaning found the right product for all three (Saffron 10g 0.672,
+ * Chickpeas 1kg 0.712, Bottled Water 1.5L x6 0.646, all above THRESHOLD 0.62),
+ * and words found the same three, so words added nothing. Revisit if a future
+ * run shows words finding a product that meaning misses.
+ */
 const PRODUCT_CODE_QUESTIONS = ["Saffron 10g", "chickpeas 1 kg", "water 1.5L x6"];
 
 const USAGE = "Usage: npm run eval:retrieval:offline   or   npm run eval:retrieval:dev   [-- --write-baseline]";
