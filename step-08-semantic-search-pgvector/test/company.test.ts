@@ -188,6 +188,8 @@ describe("roles: members can read, only admins change", () => {
       ["update_company_settings", { currency: "USD" }],
       ["invite_member", { email: "someone@example.com", role: "member" }],
       ["remove_member", { email: admin.email }],
+      // Step 08, Phase E: admins only (A3/A8 in add-policy.test.ts check nothing is written).
+      ["add_policy_document", { document_id: "shipping", text: "# Shipping\n1. Orders ship on Mondays." }],
     ] as const) {
       const res = await callTool(memberConn.token, tool, args);
       expect(res.result?.isError, tool).toBe(true);

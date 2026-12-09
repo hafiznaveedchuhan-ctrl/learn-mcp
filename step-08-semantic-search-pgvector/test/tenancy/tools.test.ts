@@ -26,9 +26,10 @@ const refused = (res: RpcResult<ToolResult>) => res.error !== undefined || res.r
 const tool = (who: Company, name: string, args: Record<string, unknown> = {}) => callTool(who.admin.conn.token, name, args);
 
 describe("the tool list itself", () => {
-  it("is exactly the 14 tools this suite covers", async () => {
+  it("is exactly the 15 tools this suite and ../add-policy.test.ts cover", async () => {
     const res = await mcpRequest<{ tools: Array<{ name: string }> }>(c.karachi.admin.conn.token, "tools/list", {});
     expect((res.result?.tools ?? []).map((t) => t.name).sort()).toEqual([
+      "add_policy_document", // step 08, Phase E (cross-company: add-policy.test.ts A6)
       "answer_business_question",
       "compare_designs",
       "create_order",

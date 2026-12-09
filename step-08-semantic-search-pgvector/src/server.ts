@@ -19,7 +19,9 @@ import {
   listOrders,
   salesSummary,
 } from "./sales";
-import { selectEmbedder } from "./embed";
+import { checkVectors, selectEmbedder } from "./embed";
+import { DOCUMENT_ID, MAX_TOOL_RULES, MAX_TOOL_TEXT, parsePolicyText } from "./policy-format";
+import { replacePolicyDocument } from "./policy-store";
 import { ABSTAIN_MESSAGE, MAX_PASSAGES, NO_MATCH_MESSAGE, THRESHOLD, findProducts, searchPolicies } from "./search";
 import { forTenant, tenantLog } from "./tenant";
 import { asUserData } from "./user-data";
@@ -58,6 +60,8 @@ export function createServer(): McpServer {
   // Step 08, Phase D: search by meaning.
   registerSearchSalesPolicy(server);
   registerFindProducts(server);
+  // Step 08, Phase E: admins add or replace a policy document.
+  registerAddPolicyDocument(server);
   return server;
 }
 
@@ -915,6 +919,100 @@ function registerFindProducts(server: McpServer): void {
         content: [{ type: "text", text: lines.join("\n") }],
         structuredContent: { found: products.length, message: null, threshold: THRESHOLD, products },
       };
+    },
+  );
+}
+
+/**
+ * Step 08, Phase E (README prompt 6): an admin adds a policy document, or
+ * replaces the previous version of one. Order: role check (before any AI is
+ * spent) -> parse and size check -> embed every rule (outside the transaction)
+ * -> ONE forTenant() transaction that upserts the document, deletes its old
+ * passages and inserts the new ones. Any failure writes nothing.
+ */
+function registerAddPolicyDocument(server: McpServer): void {
+  server.registerTool(
+    "add_policy_document",
+    {
+      title: "Add or replace a sales policy document (admins only)",
+      description:
+        "Add a sales policy document to the signed-in user's company, or replace the previous version of the document " +
+        "with the same document_id. text is the whole document: a first line '# <title>', then one rule per line, " +
+        `numbered '1. ', '2. ', ... with no gaps; at most ${MAX_TOOL_RULES} rules and ${MAX_TOOL_TEXT} characters, ` +
+        "each rule at most 1000 characters. Each rule becomes one passage that search_sales_policy can find and cite " +
+        "as (document_id, line). Replacing removes the old rules, so confirm with the user first. Only company " +
+        "admins may use it; for other users it returns a 403 Forbidden error.",
+      inputSchema: z.strictObject({
+        document_id: z
+          .string()
+          .regex(DOCUMENT_ID, "document_id must be a short lowercase slug, for example discounts or credit-terms")
+          .describe("The document's id, a lowercase slug such as 'discounts'. The same id replaces that document."),
+        text: z
+          .string()
+          .trim()
+          .min(1, "text must not be empty")
+          .max(MAX_TOOL_TEXT, `text must be at most ${MAX_TOOL_TEXT} characters`)
+          .describe("The whole document: '# Title' on the first line, then '1. rule', '2. rule', ... one per line."),
+      }),
+      outputSchema: z.object({
+        document_id: z.string(),
+        title: z.string(),
+        version: z.number().int(),
+        passages: z.number().int(),
+        model: z.string(),
+        replaced: z.boolean(),
+      }),
+      // Replaces the previous version's rules (destructive). Each call adds 1
+      // to the version, so it is not idempotent. Only this server's database.
+      annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false },
+    },
+    async ({ document_id, text }, ctx) => {
+      const { role } = requireIdentity(ctx);
+      if (role !== "admin") return notAdmin("add_policy_document", role); // before any embedding
+
+      let doc;
+      try {
+        doc = parsePolicyText(document_id, document_id, text);
+      } catch (error) {
+        // The parser's message names the document and the line, never the rule's text.
+        return toolError(`${error instanceof Error ? error.message : String(error)}. Fix the text and call again.`);
+      }
+      if (doc.rules.length > MAX_TOOL_RULES) {
+        return toolError(
+          `The document is too large: ${doc.rules.length} rules, and one call may hold at most ${MAX_TOOL_RULES}. ` +
+            "Split it into smaller documents with their own document_id.",
+        );
+      }
+
+      let vectors: number[][];
+      let model: string;
+      try {
+        const embedder = selectEmbedder(env);
+        vectors = checkVectors(await embedder.embed(doc.rules.map((r) => r.content)), doc.rules.length);
+        model = embedder.model;
+      } catch {
+        tenantLog(ctx, "add_policy_document failed: embedding");
+        return toolError("add_policy_document could not add the document right now. Nothing was saved. Try again in a moment.");
+      }
+
+      let saved;
+      try {
+        saved = await forTenant(ctx, (db) => replacePolicyDocument(db, doc, vectors, model));
+      } catch (error) {
+        return databaseError("add_policy_document", error, ctx);
+      }
+      const result = {
+        document_id: doc.documentId,
+        title: doc.title,
+        version: saved.version,
+        passages: saved.passages,
+        model,
+        replaced: saved.version > 1,
+      };
+      const summary =
+        `Saved ${result.document_id} version ${result.version} (${result.passages} rules)` +
+        `${result.replaced ? ", replacing the previous version" : ""}; search_sales_policy finds them now.`;
+      return { content: [{ type: "text", text: summary }], structuredContent: result };
     },
   );
 }

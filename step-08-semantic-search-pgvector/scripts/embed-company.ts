@@ -19,6 +19,7 @@
  * a command-line argument here, while tools take it only from the token.
  */
 import { checkVectors, type Embedder } from "../src/embed.ts";
+import { QUERIES } from "../src/queries.ts";
 import type { Queryable } from "./migrations.ts";
 import type { PolicyDocument } from "./policies.ts";
 import { assertSeedTarget } from "./seed.ts";
@@ -82,25 +83,23 @@ export async function embedCompany(
       const docVectors = vectors.slice(next, next + doc.rules.length);
       next += doc.rules.length;
 
-      const { rows } = await client.query<{ version: number }>(
-        `INSERT INTO public.policy_documents (org_id, document_id, title, embedding_model)
-         VALUES ($1, $2, $3, $4)
-         ON CONFLICT (org_id, document_id) DO UPDATE
-           SET title = EXCLUDED.title,
-               embedding_model = EXCLUDED.embedding_model,
-               version = public.policy_documents.version + 1
-         RETURNING version`,
-        [orgId, doc.documentId, doc.title, embedder.model],
-      );
+      // Phase E: the SAME three statements the add_policy_document tool runs
+      // (src/queries.ts), so a script and a tool replace a document the same way.
+      const { rows } = await client.query<{ version: number }>(QUERIES.upsertPolicyDocument, [
+        orgId,
+        doc.documentId,
+        doc.title,
+        embedder.model,
+      ]);
       // The previous version's passages go; the new ones come in. Same transaction.
-      await client.query("DELETE FROM public.policy_passages WHERE org_id = $1 AND document_id = $2", [orgId, doc.documentId]);
-      const inserted = await client.query<{ line: number }>(
-        `INSERT INTO public.policy_passages (org_id, document_id, line, content, embedding)
-         SELECT $1, $2, d.line, d.content, d.embedding::vector
-         FROM unnest($3::int[], $4::text[], $5::text[]) AS d (line, content, embedding)
-         RETURNING line`,
-        [orgId, doc.documentId, doc.rules.map((r) => r.line), doc.rules.map((r) => r.content), docVectors.map(vectorText)],
-      );
+      await client.query(QUERIES.deletePolicyPassages, [orgId, doc.documentId]);
+      const inserted = await client.query<{ line: number }>(QUERIES.insertPolicyPassages, [
+        orgId,
+        doc.documentId,
+        doc.rules.map((r) => r.line),
+        doc.rules.map((r) => r.content),
+        docVectors.map(vectorText),
+      ]);
       report.documents.push({ documentId: doc.documentId, version: rows[0]!.version, passages: inserted.rows.length });
     }
 

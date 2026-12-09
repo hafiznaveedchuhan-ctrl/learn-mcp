@@ -1,0 +1,81 @@
+STEP 08 - PHASE E PLAN: admin-only add_policy_document (README prompt 6)
+==========================================================================
+Approved by the learner. Copied from the approved plan, word for word.
+
+## Context
+Phase D passes 230/230 tests in 28 files. README prompt 6 asks for an admin-only `add_policy_document` tool. It must:
+- split a document into one passage per rule;
+- embed the passages through the Worker's `AI` binding;
+- replace the previous version of that document for the company, in one transaction;
+- set the right annotations;
+- return a clear error for members and for documents that are too large.
+
+Today only the developer script `npm run embed` can load policies. This tool lets a company admin do it from Claude or ChatGPT.
+
+## Decisions (my recommendation in each)
+- **E-D1, input shape:** `{ document_id, text }`. `text` uses the same format as the policy files: a `# Title` line, then rules `1.`, `2.`, … one per line, with no gaps. The same parser checks both, so a file and a tool call are read identically.
+- **E-D2, limits:** at most 50 rules and 25,000 characters of text. Each rule is 1 to 1,000 characters, and the id is a slug, both as migration 0009 already requires. Anything over a limit gets a clear error that names the limit.
+- **E-D3, one source each for the parser and the SQL:**
+  - Move `parsePolicy` into `src/policy-format.ts`. `scripts/policies.ts` becomes a one-line re-export, so the embed CLI and the P1–P3 tests keep working.
+  - The three write statements go in `src/queries.ts` QUERIES. Both the tool (through `forTenant`) and `scripts/embed-company.ts` use them. That removes the second copy of the SQL, the query check covers every statement, and L1–L4 prove the script behaves the same.
+- **E-D4, annotations:**
+  - `readOnlyHint: false`.
+  - `destructiveHint: true`, because it replaces the previous version's passages.
+  - `idempotentHint: false`, because each call adds 1 to the version.
+  - `openWorldHint: false`.
+  - The description tells the model to confirm with the user first. A real elicitation confirmation comes in step 16 (AGENTS.md).
+
+## What gets built
+- **`src/policy-format.ts` (new):**
+  - `parsePolicy(label, text)`, moved here unchanged. Its errors name the document and line, never the rule text.
+  - New: `MAX_TOOL_RULES = 50` and `MAX_TOOL_TEXT = 25_000`.
+- **`src/queries.ts`, new statements in the house style** (`INSERT … (org_id, …) SELECT $1, …`; every table tied to `$1`):
+  - `upsertPolicyDocument`: inserts the document. If it exists, it updates the title and `embedding_model` and adds 1 to the version. It returns the version.
+  - `deletePolicyPassages`: `WHERE org_id = $1 AND document_id = $2`.
+  - `insertPolicyPassages`: `SELECT $1, $2, d.line, d.content, d.embedding::vector FROM unnest(...)`.
+  - No migration and no new grants. The connector already has `policy_documents` SELECT/INSERT/UPDATE and `policy_passages` SELECT/INSERT/DELETE (0009, lines 130–131).
+- **`src/policy-store.ts` (new):** `replacePolicyDocument(db: TenantDb, doc, vectors, model)`. It runs the upsert, the delete and the insert inside the caller's `forTenant` transaction, and returns `{ version, passages }`.
+- **`src/server.ts`, `registerAddPolicyDocument`**, giving 15 tools. In order:
+  1. `requireIdentity`. If the role isn't admin, return `notAdmin(...)` BEFORE any embedding, so no AI is spent on a member.
+  2. Zod `strictObject`: `document_id` must match `^[a-z0-9][a-z0-9-]{0,63}$`; `text` is trimmed, 1 to 25,000 characters.
+  3. Parse the text. More than 50 rules gives a "too large" error naming the limit; a format error gives the parser's message with the line number.
+  4. Embed every rule with `selectEmbedder(env)`, in batches of 20. If that fails, return the fixed "could not add the document right now" message and write nothing.
+  5. One `forTenant(ctx, db => replacePolicyDocument(...))` call. A failure there goes to `databaseError`.
+  6. Output `{ document_id, title, version, passages, model, replaced }`. The text says "Saved discounts version 3 (5 rules); search finds them now."
+- **Concurrency:** if two admins replace the same document at once, the upsert's row lock makes the second wait. It then gets the next version and its own passages, and the two never mix.
+
+## Tests: new `test/add-policy.test.ts` (A1–A8)
+The setup is `setupTwoCompanies("Add")`: Karachi is shared, Lahore is enterprise. Each company's member and admin come from the helpers.
+- **A1:** the admin adds `shipping` (3 rules). It is saved at version 1 with 3 passages and model `test-hash-bow-v1`. `search_sales_policy` then cites (shipping, 2).
+- **A2:** the same id with different text gives version 2. The old rule text is gone from the database and from search, and the passage count matches the new text.
+- **A3:** a member gets 403, and nothing is written (the document and passage counts are unchanged).
+- **A4:** documents that are too large are refused with an error naming the limit: 51 rules, more than 25,000 characters, a rule over 1,000 characters. Nothing is written.
+- **A5:** bad formats are refused with the line number: no title line, a gap in the numbering, a line that is not a rule. Nothing is written.
+- **A6, across companies and tiers:** Karachi's admin replaces Karachi's `discounts`, and Lahore's `discounts` (enterprise) is untouched: same version, same passages. Then the reverse.
+- **A7:** schema checks. An extra `orgId` key is refused, as are a bad slug and empty text. The annotations are exactly the E-D4 set.
+- **A8:** demote the admin to member in D1. Their very next call gets 403, with the same token (the role is re-checked on every call).
+
+## Updates to existing tests
+These change existing tests only; none adds a test.
+- **`sales.test.ts`:** the tool list grows to 15, and the writers list gains `add_policy_document`.
+- **`tenancy/tools.test.ts`:** the tool list grows to 15.
+- **`company.test.ts`:** test 6 ("a member gets 403 …") also tries `add_policy_document`.
+- **Query check:** the new statements are covered automatically.
+- **P1–P3:** run against the re-export.
+- **L1–L4:** run against the shared SQL.
+
+## Verification
+- Run `npm run typecheck` after the src changes and again after the tests.
+- Run the full `npm test` in the background, filtered, and ask before reading. Target: **238 tests in 29 files** (230 + 8).
+- Predictions to write down first:
+  - A1 and A2: versions 1 then 2, and passage counts 3 then the new count.
+  - A3 and A8: 403 with nothing written.
+  - A4 and A5: each error names its limit or line.
+  - A6: the other company's version and passages are unchanged.
+  - L1–L4 and P1–P3 still pass after the refactor.
+- Ask before every command. No git, deploy, `--remote`, secrets, `create` commands or neonctl. Phase F (evals) and Phase G (tuning THRESHOLD) come later; see the next section.
+
+## Out of scope
+- Phase F/G: the retrieval question set, `npm run eval:retrieval` and the real THRESHOLD.
+- Phase H: HNSW, EXPLAIN, cost and deploy.
+- Elicitation confirmations: step 16.

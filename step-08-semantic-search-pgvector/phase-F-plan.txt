@@ -1,0 +1,204 @@
+STEP 08 - PHASE F/G PLAN: measure retrieval, then tune THRESHOLD (README prompt 7)
+==========================================================================
+Status: Phase E passes 238/238 in 29 files. THRESHOLD = 0.5 is still a guess.
+Plan only. No code until the learner says "haan".
+
+README prompt 7 asks for:
+  - evals/retrieval.json: 12 questions, 6 per company (5 the policies answer,
+    1 they don't), each with the expected document and line, or "abstain";
+  - npm run eval:retrieval: reports found-in-top-three and correct
+    abstentions; run it with the REAL model and tune the threshold;
+  - CI runs it with the test embedder and fails if either number drops;
+  - then search by words beside search by meaning for three product-code
+    questions, and add hybrid search ONLY if the numbers show it helps.
+
+Phase F builds the measuring tools (no real model needed, all offline or on
+the test databases). Phase G is the real run on step-08-dev with bge-m3 and
+the threshold choice. Only measured numbers are written down, ever.
+
+Decisions (my recommendation first):
+  F-D1 The question set below (section 1). Change any wording you like: the
+       questions are in "your own words", NOT copies of the rules, because
+       that is what search by meaning must handle.
+  F-D2 How a run is scored. A question is FOUND when its expected
+       (document, line) is among the passages the tool would return (top 3,
+       each >= THRESHOLD). An abstain question is CORRECT when nothing is
+       returned. Two numbers: found 10/10 max, abstained 2/2 max.
+  F-D3 "CI" = npm test. The repo has no .github/workflows yet, and a GitHub
+       Actions run needs the test database's owner string as a repository
+       secret. I recommend the gate lives in npm test now and the workflow
+       comes with step 17 (testing and observability). Say if you want the
+       workflow now instead; it would be one more plan item and you would
+       add the secret yourself in GitHub.
+  F-D4 The baseline is a committed file, evals/baseline.json, one entry per
+       model, each recorded WITH the threshold it was measured at. A changed
+       THRESHOLD makes the CI test fail until the baseline is re-measured:
+       a threshold change can never slip through unmeasured.
+
+
+--------------------------------------------------------------------------
+1. THE QUESTION SET (evals/retrieval.json) - edit before I write it
+--------------------------------------------------------------------------
+Companies (the dev-only eval companies from Phase D, step-08-dev only):
+  karachi: eval-karachi-traders, shared,     policies/karachi-traders
+  lahore:  eval-lahore-supplies, enterprise, policies/lahore-supplies
+
+Karachi Traders
+  K1 "How many days does a customer get to pay an invoice?"     credit-terms 1
+  K2 "Can I give a brand-new customer a discount on their first order?"
+                                                                  discounts 3
+  K3 "A customer wants their money back in cash. Is that allowed?"
+                                                                  returns 4
+  K4 "What's the biggest discount I can give without asking anyone?"
+                                                                  discounts 1
+  K5 "Can a shop send back bottled water after it was delivered?" returns 5
+  K6 "Do we deliver on Sundays?"                                  abstain
+Lahore Supplies
+  L1 "How many days does a customer get to pay an invoice?"     credit-terms 1
+  L2 "Can I give a brand-new customer a discount on their first order?"
+                                                                  discounts 3
+  L3 "How do refunds get paid to the customer?"                 returns 4
+  L4 "What's the biggest discount I can give without asking anyone?"
+                                                                  discounts 1
+  L5 "What happens to an invoice that is two months overdue?"   credit-terms 5
+  L6 "Do we deliver on Sundays?"                                  abstain
+
+K1/L1, K2/L2 and K4/L4 are the SAME question for both companies, with
+different right answers (15 vs 30 days, none vs 5 percent, 10 vs 15
+percent): the README's "same question, each company's own rule".
+
+Format:
+  { "version": 1,
+    "companies": { "karachi": { "orgId": "eval-karachi-traders",
+                   "tier": "shared", "folder": "karachi-traders" }, ... },
+    "questions": [ { "id": "K1", "company": "karachi",
+                     "question": "...", "expect": { "document": "credit-terms", "line": 1 } },
+                   { "id": "K6", "company": "karachi", "question": "...", "expect": "abstain" }, ... ] }
+
+
+--------------------------------------------------------------------------
+2. WHAT GETS BUILT (Phase F)
+--------------------------------------------------------------------------
+src/search.ts
+  + export applyThreshold(rows): the filter searchPolicies already does
+    (>= THRESHOLD, top 3, rounded), moved into one function, so the tool
+    and the eval score EXACTLY the same way. searchPolicies calls it.
+
+src/queries.ts
+  + productsByNameWords ($1 org, $2 text[] words, $3 limit): products whose
+    name contains every word (ILIKE, words escaped), for the "search by
+    words" comparison only. Covered by the query check like every query.
+    (Not used by any tool: hybrid search is NOT built in this phase.)
+
+scripts/retrieval-eval.ts (pure, no database, no network)
+  - loadQuestionSet(json): Zod-checked; refuses a set that is not 12
+    questions, 6 per company, 5 answerable + 1 abstain each.
+  - checkExpectations(set, documents): every expected (document, line)
+    exists in that company's policy files.
+  - scoreRun(set, results, threshold): per question PASS/FAIL, the top-3
+    with similarities, and { found, abstained } (F-D2).
+  - sweep(results): the two numbers at thresholds 0.30, 0.35 ... 0.80, plus
+    THE GAP: the lowest similarity of an expected passage among the
+    answerable questions, and the highest top-1 similarity among the
+    abstain questions. A positive gap means some threshold gets both right.
+  - evaluateOffline(set, embedder): the same ranking done in memory
+    (cosine over the parsed policy files): no database, no network.
+
+scripts/eval-retrieval.ts (the CLI)
+  npm run eval:retrieval:offline
+      test embedder, in memory. Prints the per-question table, the two
+      numbers and the sweep. No secrets, no database, no network.
+  npm run eval:retrieval:dev [-- --write-baseline]
+      bge-m3 through the Workers AI REST API (.env.workers-ai, same rules
+      as npm run embed: WORKERS_AI_API_TOKEN only, never printed), on
+      step-08-dev, owner role, each company in its own database, each
+      search in a transaction with app.tenant_id set and ROLLBACK at the
+      end (read only). Uses QUERIES.searchPolicyPassages + applyThreshold:
+      the tool's own SQL and filter. Prints:
+        a) the per-question table (id, expected, top 3 doc:line=similarity,
+           PASS/FAIL at the current THRESHOLD);
+        b) found X/10, abstained Y/2;
+        c) the sweep and THE GAP;
+        d) products, search by meaning vs by words, eval-karachi-traders:
+             "Saffron 10g", "chickpeas 1 kg", "water 1.5L x6"
+           top-1 of find_products' query vs top-1 of productsByNameWords;
+        e) compared with evals/baseline.json for @cf/baai/bge-m3, if there
+           is an entry: exit 1 if found or abstained dropped.
+      --write-baseline writes the bge-m3 entry (model, threshold, found,
+      abstained, date) to evals/baseline.json. You run that, after choosing.
+  Refuses any target but step-08-dev (the eval ids exist only there).
+
+package.json
+  "eval:retrieval:offline": "node scripts/eval-retrieval.ts --offline"
+  "eval:retrieval:dev": "node --env-file=.env.dev --env-file-if-exists=.env.workers-ai scripts/eval-retrieval.ts step-08-dev"
+
+evals/retrieval.json   (section 1)
+evals/baseline.json    { "test-hash-bow-v1": <measured in F2>, "@cf/baai/bge-m3": null }
+
+
+--------------------------------------------------------------------------
+3. TESTS (new test/retrieval-eval.test.ts, 4 tests)
+--------------------------------------------------------------------------
+  Q1 the set is well formed: 12 questions, 6 per company, 5 + 1 each, and
+     every expected (document, line) exists in the policy files.
+  Q2 scoreRun on planted results: an expected passage below THRESHOLD is a
+     miss; a passage on an abstain question is a wrong answer; the counts
+     add up.
+  Q3 THE CI GATE: two fresh companies (shared + enterprise test databases),
+     policies loaded with embedCompany and the test embedder; every question
+     run through QUERIES.searchPolicyPassages + applyThreshold, as each
+     company. found and abstained must be >= the test-hash-bow-v1 baseline,
+     and the baseline's threshold must equal THRESHOLD (F-D4). The failure
+     message prints the measured numbers.
+  Q4 the offline numbers are the real ones: evaluateOffline's top-1 per
+     question equals the database run's top-1 (so F2's baseline, measured
+     offline, is what the database gives too).
+Updated, no new tests: query-check covers productsByNameWords.
+Target: 238 + 4 = 242 tests in 30 files.
+
+
+--------------------------------------------------------------------------
+4. ORDER OF WORK (ask before every command)
+--------------------------------------------------------------------------
+PHASE F
+  F1 write src/search.ts (applyThreshold), src/queries.ts, scripts/
+     retrieval-eval.ts, scripts/eval-retrieval.ts, evals/retrieval.json,
+     package.json -> npm run typecheck
+  F2 npm run eval:retrieval:offline (no DB, no network) -> I show you the
+     numbers -> with your "haan" I write them as the test-hash-bow-v1
+     baseline (threshold 0.5).
+  F3 test/retrieval-eval.test.ts -> npm run typecheck -> full npm test in
+     the background, filtered. Target 242/242 in 30 files. Stop, report.
+PHASE G (after you commit F)
+  G1 YOU run: npm run eval:retrieval:dev   (real bge-m3, tiny cost:
+     12 questions + 3 product queries) and paste the output, or let me run
+     it (it reads .env.workers-ai through node --env-file, prints no
+     secret). Your choice.
+  G2 You choose THRESHOLD from the sweep and the gap. My rule of thumb:
+     if the gap is positive, the middle of it rounded to 0.05; if it is
+     not, the numbers decide which mistake you prefer (a wrong answer or a
+     missed one), and we write that down.
+  G3 I change the ONE line THRESHOLD = <your number> (and its comment:
+     measured, with the date and the numbers). Then npm run
+     eval:retrieval:offline again -> new test-embedder baseline at the new
+     threshold (your "haan") -> you run eval:retrieval:dev --write-baseline
+     -> full npm test (242/242).
+  G4 Product codes: from (d), we decide together. Hybrid search is built
+     only if search by words finds what search by meaning missed; if so it
+     gets its own small plan. Otherwise NOTES.md records "not needed, here
+     are the numbers" (you write NOTES.md).
+
+Predictions (write yours first):
+  P1 typecheck clean after F1 and F3.
+  P2 offline (test embedder, THRESHOLD 0.5): abstained 2/2; found somewhere
+     around 5-8 of 10, because the test embedder only matches shared words
+     and these questions are paraphrases (K3 "money back in cash" vs
+     "Refunds ... never as cash" shares few words). Not a bug: it is why
+     the real model is measured separately.
+  P3 Q1-Q4 pass; full run 242/242 in 30 files.
+  P4 bge-m3 (G1): cannot be predicted honestly here. I expect found higher
+     than the test embedder's, and similarities on a different scale, so
+     0.5 may turn out too high or too low. That is what G1 is for.
+
+Never: git, deploy, --remote, secret put, create, neonctl. No numbers in any
+doc except measured ones.

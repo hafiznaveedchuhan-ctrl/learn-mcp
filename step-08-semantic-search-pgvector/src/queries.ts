@@ -301,6 +301,34 @@ export const QUERIES = {
       AND p.description_embedding_model = $3
     ORDER BY p.description_embedding <=> $2::vector, p.name
     LIMIT $4`,
+
+  // --- Replacing a policy document (step 08, Phase E) ----------------------
+  // Used by add_policy_document (inside forTenant) AND by the embed script
+  // (scripts/embed-company.ts), so both write a document the same way. Run in
+  // this order, in ONE transaction: upsert, delete, insert.
+  // Params: $1 org, $2 document_id, $3 title, $4 the embedder's model id.
+  // A new document starts at version 1; an existing one gets version + 1. The
+  // row lock taken here makes a second admin replacing the same document wait.
+  upsertPolicyDocument: `
+    INSERT INTO public.policy_documents (org_id, document_id, title, embedding_model)
+    SELECT $1, $2, $3, $4
+    ON CONFLICT (org_id, document_id) DO UPDATE
+      SET title = EXCLUDED.title,
+          embedding_model = EXCLUDED.embedding_model,
+          version = public.policy_documents.version + 1
+    RETURNING version`,
+
+  // Params: $1 org, $2 document_id. The previous version's passages go.
+  deletePolicyPassages: `
+    DELETE FROM public.policy_passages WHERE org_id = $1 AND document_id = $2`,
+
+  // Params: $1 org, $2 document_id, $3 int[] lines, $4 text[] contents,
+  // $5 text[] vectors as "[...]" (cast to vector here).
+  insertPolicyPassages: `
+    INSERT INTO public.policy_passages (org_id, document_id, line, content, embedding)
+    SELECT $1, $2, d.line, d.content, d.embedding::vector
+    FROM unnest($3::int[], $4::text[], $5::text[]) AS d (line, content, embedding)
+    RETURNING line`,
 } as const;
 
 export type QueryName = keyof typeof QUERIES;
