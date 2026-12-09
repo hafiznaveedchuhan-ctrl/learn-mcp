@@ -12,7 +12,7 @@ https://learn-mcp-step-08.hafiznaveedchuhan.workers.dev/mcp
 |---|---|---|---|
 | T4 | "What's the biggest discount I can give without asking anyone?" | 15% (discounts, line 1) | 10% (discounts, line 1) |
 | T2 | "Do we deliver on Sundays?" | abstained | abstained |
-| T3 | find_products, a product by meaning | Dishwash Liquid 750ml | Dishwash Liquid 750ml |
+| T3 | find_products, a product by meaning | Dishwash Liquid 750ml | not run in ChatGPT |
 
 T4 is the same question with each company's own rule and its own citation.
 Screenshots: `claude.png` and `chatgpt.png` in this folder.
