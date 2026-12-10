@@ -69,8 +69,6 @@ Live: https://learn-mcp-step-09.hafiznaveedchuhan.workers.dev/mcp
 | H | f018c38 |
 | Screenshots | c60904a |
 
-In step-09-generative-ui-mcp-apps/NOTES.md, replace the three TODO sections with exactly this text (no other changes). Reflection must stay the LAST section.
-
 ## Four questions (1–4)
 
 1. **What does this step do?** Step 09 gives the server screens: three React widgets (an orders table, a sales chart and an order form) that render inside the chat in Claude and ChatGPT, using only the standard MCP Apps APIs. The form saves an order by asking the host to call create_order, so the write goes through the server's normal checks.
@@ -85,18 +83,6 @@ In step-09-generative-ui-mcp-apps/NOTES.md, replace the three TODO sections with
 
 Not attempted (optional, not graded).
 
-## Reflection
-
-- What I learned: how to show a company's orders in the chat, fetch the next page, and place a new order, all from inside a widget.
-- What was hard and how I got past it: opening the order form and saving from it was new to me, but nothing was really difficult; the one surprise was ChatGPT showing its own table instead of the widget the first time, which a Refresh of the connector fixed.
-- What I will learn next on my own: how a real FDE solves a client's problem from start to finish.
-
-No git writes.
-
-## Practice answers
-
-Not attempted (optional, not graded).
-
 ## Known gaps
 
 - On Phase D's first full run, one cross-company test in `test/sales.test.ts` failed once. The root cause is not proven; later runs were green.
@@ -105,4 +91,8 @@ Not attempted (optional, not graded).
 - Both companies were seeded from the same demo data.
 - The exact payload byte sizes were not recorded (`console.log` from workerd tests isn't shown); the tests prove only "under 130 KB".
 
+## Reflection
 
+- What I learned: how to show a company's orders in the chat, fetch the next page, and place a new order, all from inside a widget.
+- What was hard and how I got past it: opening the order form and saving from it was new to me, but nothing was really difficult; the one surprise was ChatGPT showing its own table instead of the widget the first time, which a Refresh of the connector fixed.
+- What I will learn next on my own: how a real FDE solves a client's problem from start to finish.
