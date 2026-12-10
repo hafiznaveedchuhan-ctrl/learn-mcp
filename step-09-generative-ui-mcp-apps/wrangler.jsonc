@@ -35,10 +35,9 @@
 	// 0005). The connection string lives in the Hyperdrive config, never here and
 	// never as a Worker secret.
 	// Step 09 has its OWN configs for Neon branch step-09 (the role's DIRECT
-	// string, query caching off). PLACEHOLDERS below: replace each with the id that
-	// `wrangler hyperdrive create learn-mcp-step-09 ... --caching-disabled` (and
-	// learn-mcp-step-09-enterprise) prints. A deploy with a placeholder fails,
-	// which is what we want.
+	// string, query caching off). The ids below are the real configs, created on
+	// 2026-12-09/10 with `wrangler hyperdrive create learn-mcp-step-09 ... --caching-disabled`
+	// (and learn-mcp-step-09-enterprise).
 	// Query caching is OFF on both configs: the cache keys on the query text, not
 	// on the company set inside the transaction, so it could hand one company's
 	// rows to another (book lesson 19.9).
@@ -54,7 +53,7 @@
 		// (stockroom_enterprise on branch step-09), with its own config, also
 		// with query caching OFF. Every binding here must also be listed in
 		// src/tenant-databases.ts, or the router never opens it.
-		// PLACEHOLDER until `wrangler hyperdrive create learn-mcp-step-09-enterprise ...`.
+		// Step 09's own config, created with `wrangler hyperdrive create learn-mcp-step-09-enterprise ... --caching-disabled`.
 		// Local dev: CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE in .env.local.
 		{
 			"binding": "HYPERDRIVE_ENTERPRISE",
@@ -64,7 +63,7 @@
 	// Better Auth's database (users, sessions, OAuth clients, companies, members).
 	// D1 holds auth data only. Step 09 has its OWN database, created with
 	// `node .\node_modules\wrangler\bin\wrangler.js d1 create learn-mcp-step-09-auth`.
-	// PLACEHOLDER id until then.
+	// The real database, created on 2026-12-09/10 (migrations 0001–0003 applied).
 	"d1_databases": [
 		{
 			"binding": "AUTH_DB",
@@ -75,7 +74,7 @@
 	// Since step 07, Phase E: a short-lived cache of each company's settings (the
 	// source of truth is Neon). Keys are always "org:<orgId>:settings", built
 	// with tenantKey() in src/tenant.ts. Tests and `wrangler dev` use a local
-	// KV, so the placeholder works there. PLACEHOLDER id until the learner runs
+	// KV. The id below is the real namespace, created on 2026-12-09/10 with
 	// `node .\node_modules\wrangler\bin\wrangler.js kv namespace create learn-mcp-step-09-settings`.
 	"kv_namespaces": [
 		{
