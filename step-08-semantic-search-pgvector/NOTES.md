@@ -165,10 +165,13 @@ The speed-up came from a warm cache (shared hit instead of read), not from HNSW.
 - Claude wrote the policies; I did not change them.
 - At this size the planner does not pick HNSW unless forced (seqscan and sort turned off).
 
-## Reflection
-
-Most of this step felt manageable because the plan was clear and each phase was small. The real lessons were outside the code: a token shown in a screenshot is a leaked token and must be replaced, and a browser session can sign a client in as the wrong person, so I now check "which company am I working in?" before every live test.
-
 ## Defence video
 
+Project defence (step 08 milestone): https://youtu.be/UUtvRe_4P8c
+
+## Reflection
+
+- What I learned: a token shown in a screenshot is a leaked token and must be replaced, and a browser session can sign a client in as the wrong person.
+- What was hard and how I got past it: most of this step felt manageable because the plan was clear and each phase was small; to avoid testing as the wrong person, I now check "which company am I working in?" before every live test.
+- What I will learn next on my own: how to show this data as screens inside the chat, with MCP Apps widgets (step 09).
 
