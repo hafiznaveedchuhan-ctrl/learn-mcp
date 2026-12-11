@@ -1,6 +1,6 @@
 https://learn-mcp-step-04.hafiznaveedchuhan.workers.dev/mcp
 
-Defence video: TODO (link added after recording)
+Defence video: https://youtu.be/Hj2MtatabWk
 
 # Step 04 notes: Auth (Better Auth + D1, companies and roles)
 
@@ -71,7 +71,7 @@ Every test that calls a tool on `/mcp` gets its token through the **real OAuth f
 | — | returns 403 and runs no tool when the token has no company | no `org_id` → 403, no KV write |
 | 5 | user B cannot list, get, delete or read user A's note in the same company | per-user notes inside one company |
 | 5b | Ben (Lahore Supplies) cannot list, get, delete or read Rosa's note (Karachi Traders) | cross-company isolation |
-| 5c | returns 403 and runs no tool when the user is not a member of the token's company | a token for someone else's company is refused, no KV write |
+| 5c | returns 403 and runs no tool when the user is not a member of the token's company (in `test/auth.test.ts`) | a token for someone else's company is refused, no KV write |
 | 6 | a member gets a 403-style error; an admin gets only their own company's people | admin-only tool, no other company's people |
 | 7 | a user removed from the company gets 403 on the next /mcp call | removal works immediately |
 | 7b | an admin demoted to member loses list_company_members on the SAME token | the role is read from D1, not the token |
