@@ -1,0 +1,113 @@
+/* Step 09, Phase E: the order form. Colours come from base.css (host variables). */
+h2 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 8px;
+}
+
+label {
+  font-weight: 600;
+}
+
+select,
+input {
+  font: inherit;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 4px 6px;
+  max-width: 100%;
+}
+
+select:focus-visible,
+input:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+
+/* Options are drawn by the system, which may ignore a transparent background. */
+option {
+  color: CanvasText;
+  background: Canvas;
+}
+
+fieldset {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 6px 8px 8px;
+  margin: 0 0 8px;
+}
+
+legend {
+  font-weight: 600;
+  padding: 0 4px;
+}
+
+.line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+
+.line .field {
+  margin-bottom: 0;
+}
+
+.line .product {
+  flex: 1 1 220px;
+}
+
+.line .qty input {
+  width: 6em;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* The main action is bold, so it stands out without relying on colour. */
+.primary {
+  font-weight: 600;
+  border-color: var(--ink);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+caption {
+  text-align: left;
+  font-weight: 600;
+  padding-bottom: 6px;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+th {
+  font-weight: 600;
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

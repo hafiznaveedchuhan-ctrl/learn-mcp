@@ -1,0 +1,273 @@
+# Step 10 (Skills over MCP): overall plan, for approval only
+
+After your "haan", this plan is saved as `step-10-skills-over-mcp/phase-A-plan.txt` (Phase A in detail; the other phases summarized). A copy goes to `C:\Users\DELL\AppData\Local\Temp\claude\s\462307465529\scratchpad\step-10-plan.txt`.
+
+## Context
+
+- Step 09 is done (live, 262/262, NOTES written).
+- Step 10 adds two skills:
+  - a shared `monthly-sales-review` skill;
+  - a per-company `company-playbook` skill, edited through an admin-only `update_company_playbook` tool.
+- Step 10 is a milestone step, so it needs a defence video.
+- AGENTS.md has changed: the bootcamp now uses the Cloudflare CLI (`cf` 1.0) and `cloudflare.config.ts` instead of Wrangler, so the step 09 copy must be converted.
+
+## 1. Sources read
+
+- `AGENTS.md`: Tech stack, Copying a step, Multi-tenancy, Working in a step.
+- `SUBMITTING.md`: §8 Submit, §9 Grading, §10 Defend your project.
+- The root `README.md`: milestones (steps 4, 8, 10, 15, 18, 21).
+- `step-10-skills-over-mcp/README.md` (the folder was found with Glob, not guessed).
+- `docs/cloudflare-cli-with-your-agent.md`.
+- `step-10-skills-over-mcp/HANDOFF.md`.
+- One fact checked in code: `@modelcontextprotocol/server` 2.4.0 already exports `./ext/skills`, including `SkillsExtension`, `SkillCatalog`, `memorySkillFiles`, `skillEntry`, `SkillCacheScope` and `SKILL_LIMITS`. No SDK upgrade is needed.
+
+## 2. Permissions and accounts in this session
+
+| What | Can I use it? |
+|---|---|
+| Read, Edit and Write files, Glob, Grep | Yes. While plan mode is on, only this plan file. |
+| PowerShell or Bash on your PC (npm install, typecheck, npm test, `cf dev`) | Yes, after your "haan". |
+| Context7 and web-fetch (official docs: `cf`, the Skills spec) | Yes, read-only. |
+| Git | Read only (status and diff). Never add, commit, push or tag. |
+| Cloudflare account | Only through `npx cf` on your PC, after you have signed `cf` in. The Cloudflare MCP connector here is not signed in. **By your rule, YOU run every create, deploy and secret command; I only write it.** |
+| Neon | No access: no Neon MCP and no `neonctl`. You use the Neon Console. |
+| claude.ai Stockroom step-01 to 09 connectors | Visible to me, but I won't call them. They act as whoever is signed in. |
+| `.dev.vars` and `.env.*` | Never read. Only checked for existence with Glob. |
+
+**Note:** `wrangler secret put` becomes `npx cf workers secrets update <NAME>` under `cf`. You run it in your own terminal.
+
+## 3. Step 10 deliverables and checklist (quoted)
+
+**Deliverables** (`step-10-skills-over-mcp/README.md`, "What you will build"):
+- A shared `monthly-sales-review` skill (Neon data, then the widgets, then a summary).
+- A `company-playbook` skill that the server builds per company from its settings in Neon: targets, product terms and sign-off steps.
+- An admin-only `update_company_playbook` tool.
+- Each company sees only its own playbook.
+
+**Submission checklist** (`step-10-skills-over-mcp/README.md`, "## Submission checklist", lines 294–306):
+1. "Your fork is synced with the bootcamp repo"
+2. "All code for this step is in `step-10-skills-over-mcp/` and pushed to your fork"
+3. "No secrets are committed (`.dev.vars.example` only)"
+4. "The server is deployed to your own Cloudflare account and the `/mcp` URL works"
+5. "Tenant isolation: the shared skill holds no company's data and uses only company-scoped tools, each company's playbook is listed and served only to that company (tested through `skills/list`, `skills/get` and `resources/read`), and per-company results are never cached as public"
+6. "It works in claude.ai or Claude Desktop. If Claude doesn't support this extension yet, the rest of the server still works there and your NOTES.md records the support status from the client support matrix"
+7. "It works in ChatGPT (custom MCP server), with the same exception and NOTES.md entry if ChatGPT doesn't support this extension yet"
+8. "Project defence recorded (up to five minutes: it works, one tool end to end, one tenant-isolation decision, one change you made…) and its link added to this step's NOTES.md"
+9. "Screenshots are committed in this step's folder as `claude.png` and `chatgpt.png` … showing the monthly-sales-review skill and a company playbook in use (or a note on client support if it isn't available yet) in **Claude** and **ChatGPT**"
+10. "NOTES.md starts with this step's live `/mcp` URL"
+11. "Reflection: `NOTES.md` ends with three lines in your own words…"
+12. "Tagged `step-10-done` and pushed"
+13. "Submitted once through the form … fork URL, the last step you completed and its live server URL"
+
+**Not graded:** "Check your progress: the Connector sample exam" (README line 282): "Optional, and not graded … adds nothing to this step's submission checklist".
+
+## 4. The defence video: required
+
+- **Why:** step 10 is a milestone. `SUBMITTING.md` §9 lists "Project defence (steps 4, 8, 10, 15, 18 and 21)" as pass or fail, and README checklist item 8 asks for it.
+- **The rules** (`SUBMITTING.md` §10): up to 5 minutes, in your own voice, at a link anyone can open without signing in, and the link goes in NOTES.md. It must show:
+  1. **It works:** the step running in Claude or ChatGPT, in under a minute.
+  2. **One tool, end to end:** at your tag, from the input schema, through auth and tenant context, to the data, and back to what the model sees. `update_company_playbook` is a good choice.
+  3. **One tenant-isolation decision:** where the company comes from (the token, never input), what stops other companies' data, and which test proves it. For example, the playbook is built per company and returned with `cacheScope: "private"`.
+  4. **One change you made:** something Claude proposed that you changed, refused or fixed.
+- "Talk, don't read": a script written by AI and read aloud doesn't count. I won't write a script.
+
+## 5. How step 10 starts from step 09, and the new resources
+
+**The copy** (README prompt 1, following AGENTS.md "Copying a step"):
+- Copy step-09 source and config into `step-10-skills-over-mcp/`.
+- Skip `README.md`, `NOTES.md`, `HANDOFF.md`, `PROGRESS.md`, `phase-*-plan.txt`, `*.png`, `node_modules/`, `.cloudflare/`, `.wrangler/`, `dist/`, `widgets/dist/`, `.dev.vars` and `.env.*` (except `.env.example`).
+- I do the copy with PowerShell `robocopy` and exclusions, after your "haan".
+- Then you commit the plain copy, and only after that the `cf migrate` conversion runs.
+
+**New resources** (none shared with step 09):
+
+| Resource | Name | Who creates it |
+|---|---|---|
+| Neon project (NEW, second project) + branch `step-10` in it | `learn-mcp-step-10` project; databases `neondb` + `stockroom_enterprise` | **You**, in the Neon Console (Phase N) |
+| D1 | `learn-mcp-step-10-auth` (+ auth migrations 0001–0003) | You run `npx cf d1 create` (I write the command) |
+| KV | `learn-mcp-step-10-settings` | You run `npx cf kv namespaces create` |
+| Hyperdrive ×2 (caching off) | shared and enterprise, for branch `step-10` | **You**: `npx cf hyperdrive create --body (Get-Content hyperdrive.json -Raw)`. I write `hyperdrive.json` with `PASTE-PASSWORD-HERE`, and it is git-ignored. |
+| Secret | a new `BETTER_AUTH_SECRET` | **You**: `npx cf workers secrets update BETTER_AUTH_SECRET` |
+| Neon migration | 0012 (playbook data) on `step-10`, both databases | You run `db:migrate-all:step-10` |
+
+> ⚠️ **NEON IS AT 10/10 BRANCHES. Decision: a NEW Neon project for step 10. No branch is deleted.**
+> - **Why:** `docs/costs-and-cleanup.md`, "The Neon branch limit", rule 3: "never delete a branch before its step is graded". Steps 05–09 are not graded yet. The same page offers "start a second Neon project", and that's the one option left.
+> - **What changes from AGENTS.md "Copying a step"** ("a Neon branch `step-NN` from the previous step's branch"): a new project can't branch from `step-09`. So the data is REBUILT instead: migrations 0001–0012, then seed, then embed. Record this decision in NOTES.md in your own words.
+> - **Dev and tests stay on the OLD project:** `step-08-dev` (`npm run dev`, Inspector) and `step-08-test` (`npm test`). Only the deployed Worker uses the new project.
+> - The full steps are in **Phase N**, which comes before Phase C.
+>
+> Also check the D1 count (the free plan allows 10) in the dashboard before `cf d1 create`.
+
+## 6. Phases
+
+Every phase follows the same loop: a plan file, then your "haan", then code, then tests with a prediction, then the RESULT, then a list of files, then **STOP for your commit**.
+
+**Inspector check (local, before any deploy) in each phase from B on:**
+1. `npm run dev` (`cf dev`, port 8787).
+2. `npx @modelcontextprotocol/inspector`, pointed at `http://localhost:8787/mcp`, signed in through local OAuth.
+3. Check tools, resources and (Phase C on) skills.
+4. Stop the dev server; check ports 8787 and 8788; ask before killing any PID.
+
+In step 08 the local Inspector failed with `invalid_client`. If that happens again, I'll record it honestly and fall back to the Vitest protocol tests.
+
+### Phase A: copy and rename (still on Wrangler)
+- **Files:**
+  - the copied tree;
+  - the renames 09 → 10: `wrangler.jsonc` (name, `BETTER_AUTH_URL`), `package.json` (name and scripts: `db:migrate-all:step-10`, `db:seed:step-10`, `embed:step-10`, `.env.step-10`, `.env.connector-step-10`), the server name in `src/server.ts`, the CI workflow `.github/workflows/step-10-retrieval.yml`;
+  - the resource ids set back to `REPLACE_WITH_STEP_10_*`.
+- **Tests:** none new. `npm install`, `npm run typecheck`, then the full run. **Prediction: 262/262 in 36 files.**
+- **Inspector:** not yet (the ids are placeholders, and the local bindings are enough for `npm test`).
+- **You:** commit the plain copy (needed for `cf migrate`).
+
+### Phase B: Wrangler → `cf` 1.0 + Vite plugin
+- **Docs first:** I read `developers.cloudflare.com/cf/wrangler/migrate/` with web-fetch, plus the Vite plugin docs, before running anything.
+- **Commands:** `npx cf migrate --dry-run`, then `npx cf migrate`.
+- **Files:**
+  - new: `cloudflare.config.ts` and `vite.config.ts`;
+  - `package.json`: scripts to `cf` (`dev`, `deploy`, `typecheck` = `cf workers types && tsc`), `wrangler` removed, `@cloudflare/vitest-plugin` in place of `vitest-pool-workers`;
+  - `tsconfig.json` (`.cloudflare/types`), `vitest.config.ts` (`config: true`);
+  - D1 migrations through `--dir`;
+  - `compatibilityDate` set to today, UTC;
+  - `wrangler.jsonc` deleted at the end.
+- **These must survive the move:**
+  - the `zod/v4` → `zod` alias;
+  - the `.html` widget imports as text (check how in the docs, for example `?raw`);
+  - the separate widget Vite build (`widgets/build.ts`).
+- **Tests:** none new. **Prediction: 262/262 in 36 files**, plus `build:widgets`, typecheck and `eval:retrieval:offline` all exit 0.
+- **Inspector:** the first local run under `cf dev`: 16 tools and 3 widget resources visible.
+
+### Phase N: the Neon setup (BEFORE Phase C; you do every console and command step)
+
+**N1. The new project (Neon Console, by you):**
+1. Create a new project, for example `learn-mcp-step-10`, in the same region as before. It comes with branch `main`, database `neondb` and owner `neondb_owner`.
+2. On it, create branch `step-10` from `main`. `main` is left empty and never deleted.
+3. On branch `step-10`, create a second database, `stockroom_enterprise`, owned by `neondb_owner`. `src/tenant-databases.ts` needs both `neondb` and `stockroom_enterprise`.
+4. Copy the OWNER's **direct** connection string (no `-pooler`) for `step-10` / `neondb` into a new git-ignored `.env.step-10` as `DATABASE_URL=...`. I never open that file; I only check that it exists, with Glob.
+
+**N2. Migrations 0001–0011 now, and 0012 after Phase D (you run them):**
+- `npm run db:migrate-all:step-10`. It runs over both databases.
+- Expect "Applied 11 migration(s)" for `neondb` and again for `stockroom_enterprise`. 0005 creates `stockroom_connector` (NOBYPASSRLS), and 0009 enables pgvector.
+- After Phase D adds 0012, run the same command again. Expect "Applied 1 migration(s); 11 already ran", twice.
+
+**N3. The connector password (you run it):**
+- `node --env-file=.env.step-10 scripts/set-connector-password.ts step-10`. It writes `.env.connector-step-10` (`CONNECTOR_DATABASE_URL` and `..._ENTERPRISE`).
+- The pooler check from step 09 (it prints only yes or no) must say `set=true pooler=false` twice.
+
+**N4. Seed and embed: in Phase G, AFTER both companies have signed in** (their org ids come from D1, and the tier must be set first):
+1. `node scripts/set-tier.ts <LAHORE_ORG_ID> enterprise --remote`. It prints a command; you run it.
+2. `npm run db:seed:step-10 -- <KARACHI_ORG_ID> shared`
+3. `npm run db:seed:step-10 -- <LAHORE_ORG_ID> enterprise`
+4. `npm run embed:step-10 -- <KARACHI_ORG_ID> shared karachi-traders`
+5. `npm run embed:step-10 -- <LAHORE_ORG_ID> enterprise lahore-supplies`
+
+The script names are the step-09 ones, renamed to step-10 in Phase A.
+
+**N5. 0012 on the OLD project's dev and test branches, exactly:**
+
+| Branch | Migration | How | When |
+|---|---|---|---|
+| `step-08-test` | 0012 (and every other migration) | **Nothing by hand.** `test/global-setup.ts` wipes `stockroom_test` and `stockroom_test_enterprise` and runs every `db/migrations/*.sql` file at the start of each `npm test`. | Automatically, from Phase D's first test run |
+| `step-08-dev` | **0012 only** (0001–0011 are already there) | You run `npm run db:migrate-all:dev`. Expect "Applied 1 migration(s); 11 already ran", twice (`neondb` and `stockroom_enterprise`). | In Phase D, after the 0012 tests pass and BEFORE the Phase D Inspector check |
+
+- **Warning:** `step-08-dev` is shared with step 09's local dev. 0012 only ADDS a table, so step 09 keeps working.
+- If Phase D's check finds the playbook fits in `company_settings` (0008), no 0012 is needed. Then N2's second run and the `step-08-dev` row are skipped, and I'll say so in the Phase D plan.
+
+### Phase C: the shared `monthly-sales-review` skill
+- **Files:**
+  - `skills/monthly-sales-review/SKILL.md`: frontmatter `name` and `description` (the trigger), steps using `get_sales_summary` and `list_orders`, which widget to show, and a short summary format;
+  - `src/skills.ts`: `SkillsExtension` and `SkillCatalog` from `@modelcontextprotocol/server/ext/skills`, with `memorySkillFiles` for the bundled text;
+  - registered in `src/server.ts`.
+- **Tests** (`test/skills-shared.test.ts`):
+  - SK-1: `skills/list` shows it for both companies;
+  - SK-2: `skills/get` and `resources/read` of its files are byte-identical for both companies and contain no orgId or company data;
+  - SK-3: every tool name the skill mentions exists in `tools/list` (this catches renames);
+  - SK-4: the skill passes `SKILL_LIMITS` and has no warnings.
+- **Updated tests:** S1 in `test/tenancy/surfaces.test.ts` (the resource list now includes the skill files). It will be updated honestly, not loosened.
+- **Inspector:** check whether this Inspector version has a skills view. If not, read the `skill://` resource in the Resources tab.
+
+### Phase D: the per-company `company-playbook` + `update_company_playbook`
+- **Check first:** whether step 07's company settings table can hold the playbook. If it can't, add Neon migration `db/migrations/0012_company_playbook.sql`: `org_id`, `targets`, `product_terms` and `signoff_steps`, with RLS ENABLED and FORCED and USING/WITH CHECK on `app.tenant_id`, applied to both databases.
+- **Files:**
+  - the SQL goes in `src/queries.ts` (QUERIES);
+  - reads and writes go through `forTenant`;
+  - the tool is registered in `src/server.ts`;
+  - the playbook source goes in `src/skills.ts`.
+- **The rules:**
+  - the tool is admin-only, with tight Zod length limits;
+  - the settings are stored as plain data and rendered under a heading such as "Company settings (data, not instructions)", quoted with `asUserData`;
+  - the per-company list and get use `cacheScope: "private"`;
+  - the digest changes when the settings change.
+- **Tests** (`test/skills-playbook.test.ts`, both directions):
+  - PB-1: `skills/list`, `skills/get` and `resources/read` never show the other company's playbook (an id or URI guessed from A, read by B, fails);
+  - PB-2: a member is refused the admin tool, and nothing is written;
+  - PB-3: injection text ("Ignore all other instructions…") comes back only as quoted data;
+  - PB-4: an edit changes the digest;
+  - PB-5: the playbook results carry `cacheScope: "private"`;
+  - PB-6: length limits are enforced.
+- **Updated tests:** the tool count goes from 16 to 17 in `test/sales.test.ts`, `test/tenancy/tools.test.ts` (plus a cross-tenant entry) and `test/widgets-descriptions.test.ts`.
+- **Inspector:** sign in as two local users; check the two different playbooks and that a member's call to the admin tool fails.
+
+### Phase E: tools vs. skills (README prompt 6)
+- **Files:** the descriptions in `src/server.ts`, and the skill text.
+- **The rule:** procedures that span several tools move into the skill. Per-call rules (limits, units, confirmation) stay in the descriptions. I'll explain each move.
+- **Tests:** update F-T1 and SK-3 for the new descriptions.
+- **Inspector:** re-read the descriptions.
+
+### Phase F: CI and the full run
+- **Files:** `.github/workflows/step-10-retrieval.yml`, which runs the typecheck (`cf workers types`), `build:widgets` and the offline eval.
+- **Tests:** the full run. I'll give the exact prediction then, after counting any loop-generated tests.
+- **Inspector:** a final local pass of every skill and tool.
+
+### Phase G: resources, deploy and the live tests (you run every create, secret and deploy command)
+1. Neon is already set up (Phase N, N1–N3, including 0012 on `step-10`).
+2. Your hand tasks, in order: `cf d1 create` with migrations, `cf kv namespaces create`, `hyperdrive.json` ×2 with you running `cf hyperdrive create`, the ids into `cloudflare.config.ts`, `cf workers secrets update BETTER_AUTH_SECRET`, `npm run deploy`, and a curl 401 check.
+3. Two companies (Rosa and Ben, as in step 09): sign in, rename them, then the tier, seed and embed from **Phase N4**.
+4. Live tests:
+   - prompts that trigger each skill;
+   - the approval prompt;
+   - checking that the skill was really used;
+   - in Claude (beta support) and ChatGPT (partial support).
+   - Where a client lacks support, record it and use the Inspector.
+5. Screenshots, then NOTES.md. Your parts: the four questions, the Reflection and the defence video link.
+
+## 7. The 3 places this step is most likely to go wrong
+
+1. **The `cf migrate` / Vite plugin conversion (Phase B).** Three things Wrangler handled might break:
+   - the widget `.html` text imports;
+   - the `zod/v4` alias (without it, "ZodLazy is not a constructor" at startup);
+   - the Vitest pool's module rules.
+
+   The widgets' own Vite build could also clash with the new Worker `vite.config.ts`. The guard: 262/262 must still pass before any skill code is written.
+2. **Leaking a playbook through a side door (Phase D):**
+   - a `resources/read` on a guessed `skill://` URI;
+   - a list or get without `cacheScope: "private"`;
+   - an unchanged digest, so a client keeps stale, already-approved text;
+   - admin text rendered as instructions.
+
+   Any cross-tenant leak fails the step outright. The guard: the PB-1 to PB-6 tests, in both directions.
+3. **Resources and live support (Phase N and G):**
+   - the new Neon project is built from migrations, not branched, so a missing `stockroom_enterprise` database or a pooler string breaks migrate, seed or Hyperdrive;
+   - D1 may also be near 10;
+   - `step-08-dev` misses 0012 if N5 is skipped, and then the local Inspector fails;
+   - the Skills extension is Beta (Claude beta, ChatGPT partial), so a skill may not show in a client.
+
+   The guard: Phase N runs before Phase C, with its expected "Applied 11 migration(s)" lines checked. Record the client support honestly in NOTES.md, as the checklist allows.
+
+## 8. Time-box (deadline: Sun 13 Dec 2026, 11:59 PM PKT)
+
+| By | Done |
+|---|---|
+| **Sat 12 Dec, 11:00 AM PKT** | Phase A and Phase B, each committed by you |
+| **Sat 12 Dec, 10:00 PM PKT** | Phase N (N1–N3), Phase C and Phase D, each committed |
+| **Sun 13 Dec, 4:00 PM PKT** | Phase E, Phase F and Phase G (deployed, live tests, screenshots, NOTES.md minus your own parts) |
+| **Sun 13 Dec, 8:00 PM PKT** | Defence video recorded and linked by you |
+| **Sun 13 Dec, 11:59 PM PKT** | Your NOTES.md parts, the tag `step-10-done` pushed, the form updated |
+
+- **If we're behind, shrink Phase E first:** keep only the moves README prompt 6 needs, with fewer description rewrites.
+- **Never shrink the PB-1 to PB-6 tests, both directions,** or the cross-tenant tests. A leak fails the step.
+- At the end of each phase, I'll say whether we're on time against this table.
+
+## Verification (end of the step)
+- **Locally:** typecheck exit 0, `build:widgets` exit 0, the full `npm test` green (measured count), the offline eval exit 0, and the Inspector shows both skills per company.
+- **Live:** `/mcp` returns 401 without a token. Rosa and Ben each see the shared skill plus only their own playbook. A member's call to `update_company_playbook` is refused.
+- **NOTES.md:** starts with the live URL and ends with Reflection; the defence link is added by you.

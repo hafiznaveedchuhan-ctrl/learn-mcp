@@ -1,0 +1,94 @@
+/* Step 09, Phase D: the sales chart. Colours come from base.css and the host's variables. */
+:root {
+  /* The bar colour: the host's "info" colour, then a system colour. Never a fixed white or black. */
+  --bar: var(--color-text-info, var(--color-border-info, LinkText));
+}
+
+h2 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+
+.switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+/* The chosen view is bold AND says "(shown)" in words, so colour is never the only cue. */
+.switch button[aria-pressed="true"] {
+  font-weight: 600;
+  border-color: var(--ink);
+}
+
+/* Many months: the chart keeps its size and scrolls sideways instead of squeezing. */
+.chart {
+  overflow-x: auto;
+}
+
+.chart svg {
+  display: block;
+}
+
+.bar {
+  fill: var(--bar);
+}
+
+.axis {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.label {
+  fill: var(--ink);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.label.sub {
+  fill: var(--sub);
+}
+
+details {
+  margin-top: 8px;
+}
+
+summary {
+  cursor: pointer;
+}
+
+summary:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 6px;
+}
+
+caption {
+  text-align: left;
+  font-weight: 600;
+  padding-bottom: 6px;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+th {
+  font-weight: 600;
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

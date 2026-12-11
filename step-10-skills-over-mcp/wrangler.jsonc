@@ -1,0 +1,92 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	// Each step deploys as its own Worker, so earlier steps stay live while they are graded.
+	"name": "learn-mcp-step-10",
+	"main": "src/index.ts",
+	// Set to the day this step was created. No nodejs_compat flag: Node.js
+	// compatibility is on by default for dates from 2026-08-04.
+	// Step 10 was created 2026-12-11 (UTC). Phase A keeps 2026-12-04, because the
+	// pinned workerd (1.20261127.1, via wrangler 4.169.0) supports dates only up to
+	// 2026-12-04. Phase B (the move to cf 1.0) sets the real date.
+	"compatibility_date": "2026-12-04",
+	"observability": {
+		"enabled": true
+	},
+	// Serve ONLY the one workers.dev URL that BETTER_AUTH_URL names. Preview URLs
+	// (one per uploaded version) have a different host, but tokens are issued by
+	// and minted for <BETTER_AUTH_URL>/mcp, so sign-in there would be broken and
+	// each preview would be one more public copy of the server to worry about.
+	"workers_dev": true,
+	"preview_urls": false,
+	// Some dependencies import "zod" and others "zod/v4". Without this alias the
+	// bundle gets two copies of Zod and the Worker fails at startup with
+	// "ZodLazy is not a constructor". Pointing both at one copy fixes it.
+	"alias": {
+		"zod/v4": "zod"
+	},
+	// Public origin of this Worker: Better Auth's base URL, and the base of the
+	// MCP resource (<BETTER_AUTH_URL>/mcp) that every access token is minted for.
+	// Not a secret. Local dev overrides it in .dev.vars (http://localhost:8787).
+	"vars": {
+		"BETTER_AUTH_URL": "https://learn-mcp-step-10.hafiznaveedchuhan.workers.dev"
+	},
+	// Since step 06: the Worker reaches Neon ONLY through Hyperdrive, which pools
+	// the connections, as the least-privilege stockroom_connector role (migration
+	// 0005). The connection string lives in the Hyperdrive config, never here and
+	// never as a Worker secret.
+	// Step 10 has its OWN configs for branch step-10 in its OWN Neon project (the
+	// role's DIRECT string, query caching off). PLACEHOLDERS below until the learner
+	// creates them (Phase G). A deploy with a placeholder fails, which is what we want.
+	// Query caching is OFF on both configs: the cache keys on the query text, not
+	// on the company set inside the transaction, so it could hand one company's
+	// rows to another (book lesson 19.9).
+	// Local dev: `npm run dev` loads CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE
+	// from the git-ignored .env.local (Cloudflare's recommended way, so no
+	// credential is ever committed). Tests set it in vitest.config.ts.
+	"hyperdrive": [
+		{
+			"binding": "HYPERDRIVE",
+			"id": "REPLACE_WITH_STEP_10_HYPERDRIVE_ID"
+		},
+		// Since step 07, the enterprise tier: Lahore Supplies' OWN database
+		// (stockroom_enterprise on branch step-10), with its own config, also
+		// with query caching OFF. Every binding here must also be listed in
+		// src/tenant-databases.ts, or the router never opens it.
+		// Step 10's own config: PLACEHOLDER until the learner creates it (Phase G).
+		// Local dev: CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE in .env.local.
+		{
+			"binding": "HYPERDRIVE_ENTERPRISE",
+			"id": "REPLACE_WITH_STEP_10_ENTERPRISE_HYPERDRIVE_ID"
+		}
+	],
+	// Better Auth's database (users, sessions, OAuth clients, companies, members).
+	// D1 holds auth data only. Step 10 has its OWN database, learn-mcp-step-10-auth.
+	// PLACEHOLDER id until the learner creates it (Phase G).
+	"d1_databases": [
+		{
+			"binding": "AUTH_DB",
+			"database_name": "learn-mcp-step-10-auth",
+			"database_id": "REPLACE_WITH_STEP_10_D1_ID"
+		}
+	],
+	// Since step 07, Phase E: a short-lived cache of each company's settings (the
+	// source of truth is Neon). Keys are always "org:<orgId>:settings", built
+	// with tenantKey() in src/tenant.ts. Tests and `wrangler dev` use a local
+	// KV. Step 10's own namespace, learn-mcp-step-10-settings: PLACEHOLDER id until
+	// the learner creates it (Phase G).
+	"kv_namespaces": [
+		{
+			"binding": "SETTINGS_CACHE",
+			"id": "REPLACE_WITH_STEP_10_SETTINGS_KV_ID"
+		}
+	],
+	// Since step 08, Phase C: Workers AI, for bge-m3 embeddings (src/embed.ts). It has
+	// no local version: `npm run dev` calls the real model remotely (needs your
+	// Cloudflare login, counts against the free daily allowance). The tests
+	// never call it: vitest.config.ts turns remote bindings off and uses the
+	// test embedder instead. Nothing in this file may select the test embedder
+	// (test/embed.test.ts checks).
+	"ai": {
+		"binding": "AI"
+	}
+}

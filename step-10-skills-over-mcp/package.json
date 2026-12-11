@@ -1,0 +1,52 @@
+{
+  "name": "learn-mcp-step-10",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "npm run build:widgets && node --env-file=.env.local ./node_modules/wrangler/bin/wrangler.js dev",
+    "build:widgets": "node widgets/build.ts",
+    "deploy": "npm run build:widgets && wrangler deploy",
+    "test": "npm run build:widgets && vitest run",
+    "typecheck": "npm run build:widgets && wrangler types && tsc && tsc -p widgets/tsconfig.json",
+    "db:migrate-all:dev": "node --env-file=.env.dev scripts/migrate-all.ts step-08-dev",
+    "db:migrate-all:step-10": "node --env-file=.env.step-10 scripts/migrate-all.ts step-10",
+    "db:explain:dev": "node --env-file=.env.dev scripts/explain-search.ts step-08-dev",
+    "db:query:dev": "node --env-file=.env.dev scripts/query.ts",
+    "db:seed:dev": "node --env-file=.env.dev scripts/seed-company.ts step-08-dev",
+    "db:seed:step-10": "node --env-file=.env.step-10 scripts/seed-company.ts step-10",
+    "embed:dev": "node --env-file=.env.dev --env-file-if-exists=.env.workers-ai scripts/embed.ts step-08-dev",
+    "embed:step-10": "node --env-file=.env.step-10 --env-file-if-exists=.env.workers-ai scripts/embed.ts step-10",
+    "eval:retrieval:offline": "node scripts/eval-retrieval.ts --offline",
+    "eval:retrieval:dev": "node --env-file=.env.dev --env-file-if-exists=.env.workers-ai scripts/eval-retrieval.ts step-08-dev"
+  },
+  "dependencies": {
+    "@better-auth/cimd": "1.7.29",
+    "@better-auth/mcp": "1.7.29",
+    "@better-auth/oauth-provider": "1.7.29",
+    "@modelcontextprotocol/client": "2.4.0",
+    "@modelcontextprotocol/core": "2.4.0",
+    "@modelcontextprotocol/ext-apps": "2.0.4",
+    "@modelcontextprotocol/server": "2.4.0",
+    "agents": "0.34.1",
+    "better-auth": "1.7.29",
+    "pg": "8.23.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/vitest-plugin": "1.10.0",
+    "@types/node": "26.6.11",
+    "@types/pg": "8.23.1",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "auth": "1.7.29",
+    "typescript": "7.0.2",
+    "vite": "8.4.0",
+    "vite-plugin-singlefile": "2.3.4",
+    "vitest": "5.1.2",
+    "wrangler": "4.169.0"
+  }
+}

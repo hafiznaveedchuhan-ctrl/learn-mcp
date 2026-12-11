@@ -1,0 +1,65 @@
+/**
+ * Step 09: the ONE place the server knows about its MCP Apps widgets.
+ *
+ * Each widget is a React app built by `npm run build:widgets` into ONE
+ * self-contained HTML file (widgets/dist/<name>.html). Wrangler bundles the
+ * import below as a string (its default "Text" module rule for *.html), so the
+ * Worker serves it without a filesystem.
+ *
+ * The HTML is the SAME static page for every company: it holds no data. The
+ * data reaches the widget only through the tool result, from a tool that read
+ * it as the signed-in user's company (forTenant). So the resource itself
+ * needs no tenant check, and test/widgets-orders.test.ts proves both
+ * companies get byte-identical pages.
+ *
+ * No _meta.ui.csp is declared, so the host's default applies: the page may
+ * load nothing from outside. It needs nothing from outside.
+ */
+import type { McpServer } from "@modelcontextprotocol/server";
+import { RESOURCE_MIME_TYPE, registerAppResource } from "@modelcontextprotocol/ext-apps/server";
+import ordersTableHtml from "../widgets/dist/orders-table.html";
+import salesChartHtml from "../widgets/dist/sales-chart.html";
+import orderFormHtml from "../widgets/dist/order-form.html";
+
+/** The orders table, shown with list_orders results. */
+export const ORDERS_TABLE_URI = "ui://stockroom/orders-table.html";
+
+/** The sales chart, shown with get_sales_summary results (Phase D). */
+export const SALES_CHART_URI = "ui://stockroom/sales-chart.html";
+
+/** Every widget resource, in a fixed order (test/tenancy/surfaces.test.ts S1 lists exactly these). */
+/** The order form, shown with open_order_form results (Phase E). It saves through create_order. */
+export const ORDER_FORM_URI = "ui://stockroom/order-form.html";
+
+export const WIDGET_URIS = [ORDERS_TABLE_URI, SALES_CHART_URI, ORDER_FORM_URI] as const;
+
+/** One static page per widget: the same for every company. */
+function registerWidget(server: McpServer, name: string, uri: string, description: string, html: string): void {
+  registerAppResource(server, name, uri, { description }, async () => ({
+    contents: [{ uri, mimeType: RESOURCE_MIME_TYPE, text: html }],
+  }));
+}
+
+export function registerWidgetResources(server: McpServer): void {
+  registerWidget(
+    server,
+    "Orders table",
+    ORDERS_TABLE_URI,
+    "TABLE of the company's orders, page by page: the screen for list_orders results.",
+    ordersTableHtml,
+  );
+  registerWidget(
+    server,
+    "Sales chart",
+    SALES_CHART_URI,
+    "Bar CHART of the company's sales by month, product or customer: the screen for get_sales_summary results.",
+    salesChartHtml,
+  );
+  registerWidget(
+    server,
+    "Order form",
+    ORDER_FORM_URI,
+    "Order FORM: pick a customer and products, review, then create (calls create_order). The screen for open_order_form results.",
+    orderFormHtml,
+  );
+}
