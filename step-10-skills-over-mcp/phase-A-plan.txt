@@ -438,3 +438,29 @@ The script names are the step-09 ones, renamed to step-10 in Phase A.
 - skills-boundary + skills-shared: prediction 7/7 in 2 files. Measured: 7 passed (7), 131.95s.
 - npm run typecheck: exit 0.
 - A full run now holds 278 tests in 39 files (not yet run as one; the next full run is in Phase F).
+
+---------------------------------------------------------------------------
+## RESULT: Phase F, local dev fix + local protocol check + full run (measured 2026-12-12)
+
+### Local dev under cf (found when npm run dev was first started)
+- cf dev needs a signed-in cf (AI binding is remote): the learner approved `npx cf auth login` in the browser.
+- Under cf, .dev.vars feeds ONLY bindings.secret(); it no longer overrides a bindings.text() as Wrangler did.
+  Local dev served issuer https://learn-mcp-step-10...workers.dev and ran on Vite's port 5173.
+- Fix: cloudflare.config.ts is a function config; BETTER_AUTH_URL = http://localhost:8787 when
+  mode === "development", the workers.dev URL otherwise (test and deploy unchanged).
+  vite.config.ts: server { port: 8787, strictPort: true }. .dev.vars.example: BETTER_AUTH_URL line removed.
+- D1 learn-mcp-step-10-auth created by the learner (id 3cdc195a-70f4-443e-987a-97016d2b9358).
+  `cf d1 migrations apply <id> --dir migrations --local`: 0001, 0002, 0003 applied.
+
+### Local protocol check (instead of the Inspector UI), against npm run dev on 8787
+- Script in the session scratchpad: sign-up, DCR, authorize + PKCE, consent, token, then MCP over HTTP.
+- 17/17 checks PASS: Ben and Rosa each see 17 tools and the 3 ui:// widgets; skills/list shows
+  company-playbook + monthly-sales-review with cacheScope private; each resources/read and skills/get of
+  the playbook holds only that company's marker; the digests differ; Sam (a member of Ben's company,
+  added straight into local D1) gets 403 on update_company_playbook and Ben's playbook is unchanged.
+- Findings: DCR refuses an http://127.0.0.1 redirect ("web clients require https on non-loopback hosts"),
+  a likely cause of step 08's Inspector invalid_client (not proven). `cf d1 query --local` does not exist,
+  so scripts/set-tier.ts without --remote prints a command that cannot run (the --remote form is fine).
+
+### Full npm test
+- Prediction 278/278 in 39 files. Measured: Test Files 39 passed (39), Tests 278 passed (278), Duration 1238.19s.

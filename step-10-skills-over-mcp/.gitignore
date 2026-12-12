@@ -1,0 +1,3 @@
+# Hyperdrive requests hold a database password (docs/cloudflare-cli-with-your-agent.md).
+# The repo root ignores hyperdrive.json; this also covers the enterprise one.
+hyperdrive-enterprise.json
