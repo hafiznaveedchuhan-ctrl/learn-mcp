@@ -53,19 +53,19 @@ export default defineConfig(({ mode }) => ({
       // branch step-10 in its OWN Neon project (the role's DIRECT string). Query
       // caching is OFF on both: the cache keys on the query text, not on the
       // company set inside the transaction (book lesson 19.9).
-      // PLACEHOLDER ids until the learner creates them (Phase G). A deploy with a
-      // placeholder fails, which is what we want.
+      // Created by the learner in Phase G (scripts/create-hyperdrive.ts). An id is
+      // not a secret; the passwords live only inside the Hyperdrive configs.
       // Local dev and tests: the connection string comes from the git-ignored
       // .env.local (npm run dev) or vitest.config.ts (tests), never from this file.
       HYPERDRIVE: bindings.hyperdrive({
-        id: "REPLACE_WITH_STEP_10_HYPERDRIVE_ID",
+        id: "4ac825e1393b447a9cd95a3fc9c4eb24",
         dev: { connectionString: process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE },
       }),
       // Since step 07, the enterprise tier: Lahore Supplies' OWN database
       // (stockroom_enterprise on branch step-10). Every Hyperdrive binding here
       // must also be listed in src/tenant-databases.ts, or the router never opens it.
       HYPERDRIVE_ENTERPRISE: bindings.hyperdrive({
-        id: "REPLACE_WITH_STEP_10_ENTERPRISE_HYPERDRIVE_ID",
+        id: "faf26cbc200a4ea29cbb5943956e775b",
         dev: { connectionString: process.env.CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE_ENTERPRISE },
       }),
 
@@ -77,7 +77,7 @@ export default defineConfig(({ mode }) => ({
       // Since step 07, Phase E: a short-lived cache of each company's settings
       // (the source of truth is Neon). Keys are always "org:<orgId>:settings",
       // built with tenantKey() in src/tenant.ts.
-      SETTINGS_CACHE: bindings.kv({ id: "REPLACE_WITH_STEP_10_SETTINGS_KV_ID" }),
+      SETTINGS_CACHE: bindings.kv({ id: "3699a8bd92cc49af9bb37b1fa3f394d0" }),
 
       // Since step 08: Workers AI, for bge-m3 embeddings (src/embed.ts). It has no
       // local version, so `npm run dev` calls the real model remotely. The tests
