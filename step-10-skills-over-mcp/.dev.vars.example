@@ -5,8 +5,8 @@
 # Use a DIFFERENT value for the deployed Worker (`npx cf workers secrets update BETTER_AUTH_SECRET`).
 BETTER_AUTH_SECRET=replace-with-output-of-npx-auth-secret
 
-# Local dev runs on this origin; it overrides the deployed URL in cloudflare.config.ts.
-BETTER_AUTH_URL=http://localhost:8787
+# No BETTER_AUTH_URL here: under cf, .dev.vars feeds only secrets. Local dev gets
+# http://localhost:8787 from cloudflare.config.ts (development mode).
 
 # Neon Postgres: since step 08 there is NO DATABASE_URL here or as a secret. The Worker
 # reaches Neon only through the HYPERDRIVE binding; for local dev its

@@ -12,7 +12,10 @@ import { bindings, defineConfig } from "cf/config";
 // The cf-worker attribute lets the types infer the Worker's exports (exports.default in tests).
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 
-export default defineConfig({
+// A function config, so local dev can use its own origin (see BETTER_AUTH_URL below).
+// `mode` is "development" for `npm run dev` (cf dev / Vite), "test" in Vitest and
+// "production" or undefined for build and deploy.
+export default defineConfig(({ mode }) => ({
   worker: {
     // Each step deploys as its own Worker, so earlier steps stay live while they are graded.
     name: "learn-mcp-step-10",
@@ -33,8 +36,13 @@ export default defineConfig({
     env: {
       // Public origin of this Worker: Better Auth's base URL, and the base of the
       // MCP resource (<BETTER_AUTH_URL>/mcp) every access token is minted for.
-      // Not a secret. Local dev overrides it in .dev.vars (http://localhost:8787).
-      BETTER_AUTH_URL: bindings.text("https://learn-mcp-step-10.hafiznaveedchuhan.workers.dev"),
+      // Not a secret. Under cf, .dev.vars feeds only bindings.secret() values, so it
+      // can no longer override a text binding as it did under Wrangler. Local dev
+      // gets its own origin here instead (vite.config.ts pins port 8787), so the
+      // issuer and the token audience match the local server.
+      BETTER_AUTH_URL: bindings.text(
+        mode === "development" ? "http://localhost:8787" : "https://learn-mcp-step-10.hafiznaveedchuhan.workers.dev",
+      ),
       // Set by the learner with `npx cf workers secrets update BETTER_AUTH_SECRET`
       // (in their own terminal); locally from .dev.vars, in tests from vitest.config.ts.
       BETTER_AUTH_SECRET: bindings.secret(),
@@ -64,7 +72,7 @@ export default defineConfig({
       // Better Auth's database (users, sessions, OAuth clients, companies,
       // members, tenant routing). D1 holds auth data only. Migrations live in
       // ./migrations (cf d1 migrations apply <id> --dir migrations).
-      AUTH_DB: bindings.d1({ name: "learn-mcp-step-10-auth", id: "REPLACE_WITH_STEP_10_D1_ID" }),
+      AUTH_DB: bindings.d1({ name: "learn-mcp-step-10-auth", id: "3cdc195a-70f4-443e-987a-97016d2b9358" }),
 
       // Since step 07, Phase E: a short-lived cache of each company's settings
       // (the source of truth is Neon). Keys are always "org:<orgId>:settings",
@@ -78,4 +86,4 @@ export default defineConfig({
       AI: bindings.ai({ dev: { remote: true } }),
     },
   },
-});
+}));

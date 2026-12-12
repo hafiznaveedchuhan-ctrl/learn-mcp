@@ -10,6 +10,10 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [cloudflare()],
+  // Local dev serves on 8787, the origin BETTER_AUTH_URL uses in development mode
+  // (cloudflare.config.ts). strictPort fails loudly instead of moving to another
+  // port, where sign-in would break.
+  server: { port: 8787, strictPort: true },
   resolve: {
     // Some dependencies import "zod" and others "zod/v4". Without this alias the
     // bundle gets two copies of Zod and the Worker fails at startup with
