@@ -419,3 +419,22 @@ The script names are the step-09 ones, renamed to step-10 in Phase A.
   Those 2 files alone: 19/19 (362.91s).
 - Honest status: every test has passed, but NOT yet all 275 in one single run. The remaining failures are
   timeouts and a network failure reaching Neon. They are NOT wrong results.
+
+---------------------------------------------------------------------------
+## RESULT: full run + Phase E guard test (measured 2026-12-12)
+
+### Full npm test (before the new file)
+- Prediction 275/275 in 38 files. Measured: Test Files 38 passed (38), Tests 275 passed (275), Duration 1259.49s.
+- This is the first single run with every test green (the two earlier runs had timeouts and one Neon network error).
+
+### Phase E: tools vs. skills, now guarded by a test
+- NEW test/skills-boundary.test.ts:
+  - E-1 no tool description describes the monthly review, and no sentence chains two other tools with "then" (17 tools);
+  - E-2 per-call rules stay in descriptions: create_order "1 to 20" / "1 to 1000" / confirm; update_company_playbook
+    character and line limits; the 5 "(admins only)" tools say "Only company admins" and "confirm";
+  - E-3 the monthly-sales-review skill uses only read-only tools (get_company_settings, get_sales_summary,
+    list_orders); writers appear only in its "Don't call" line.
+- Still no description changed: the review found no multi-tool procedure in any description.
+- skills-boundary + skills-shared: prediction 7/7 in 2 files. Measured: 7 passed (7), 131.95s.
+- npm run typecheck: exit 0.
+- A full run now holds 278 tests in 39 files (not yet run as one; the next full run is in Phase F).
