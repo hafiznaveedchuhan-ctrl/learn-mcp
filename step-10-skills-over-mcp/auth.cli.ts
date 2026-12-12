@@ -7,7 +7,7 @@
  * the CLI an EMPTY in-memory SQLite database (Node's built-in node:sqlite) with
  * exactly the same plugin setup as the Worker (src/auth.ts). The CLI compares
  * it with what the plugins need and writes the full CREATE TABLE schema, which
- * wrangler then applies to D1 as a migration.
+ * cf d1 migrations apply then applies to D1 as a migration.
  *
  * The secret and URL are throwaway placeholders: generating a schema signs nothing.
  */

@@ -27,6 +27,8 @@ import { forTenant, tenantLog } from "./tenant";
 import { asUserData } from "./user-data";
 import { registerAppTool } from "@modelcontextprotocol/ext-apps/server";
 import { ORDERS_TABLE_URI, ORDER_FORM_URI, SALES_CHART_URI, registerWidgetResources } from "./widgets";
+import { PLAYBOOK_FIELDS, PLAYBOOK_MAX_CHARS, PLAYBOOK_MAX_LINES, playbookFieldSchema, updatePlaybook } from "./playbook";
+import { attachSkills } from "./skills";
 
 /**
  * Builds a fresh MCP server for ONE request.
@@ -58,6 +60,7 @@ export function createServer(): McpServer {
   registerListMyCompanies(server);
   registerGetCompanySettings(server);
   registerUpdateCompanySettings(server);
+  registerUpdateCompanyPlaybook(server); // step 10, Phase D
   registerInviteMember(server);
   registerRemoveMember(server);
   // Step 08, Phase D: search by meaning.
@@ -67,6 +70,9 @@ export function createServer(): McpServer {
   registerAddPolicyDocument(server);
   // Step 09: MCP Apps widgets (src/widgets.ts), one static ui:// page each.
   registerWidgetResources(server);
+  // Step 10: Skills over MCP (src/skills.ts): skills/list, skills/get and the
+  // skill:// files, every result cached "private".
+  attachSkills(server);
   return server;
 }
 
@@ -744,6 +750,61 @@ function registerUpdateCompanySettings(server: McpServer): void {
         `sales threshold ${s.sales_threshold}.` +
         (result.cacheCleared ? "" : " Other places may show the old values for up to a minute.");
       return { content: [{ type: "text", text }], structuredContent: { ...s } };
+    },
+  );
+}
+
+/**
+ * Step 10, Phase D: the admin-only editor for the company-playbook skill
+ * (src/playbook.ts, src/skills.ts). The company comes from the token; the text
+ * is stored as data and shown in the skill only as a quoted «…» block.
+ */
+function registerUpdateCompanyPlaybook(server: McpServer): void {
+  server.registerTool(
+    "update_company_playbook",
+    {
+      title: "Change my company's sales playbook (admins only)",
+      description:
+        "Change the signed-in user's company sales playbook, which the server serves to that company only as " +
+        "the company-playbook skill. Fields: sales_targets, product_terms and signoff_steps, each plain text of " +
+        `at most ${PLAYBOOK_MAX_CHARS} characters and ${PLAYBOOK_MAX_LINES} lines; an empty string clears a field. ` +
+        "Give only the fields to change; the others keep their value. The text is stored and shown as data, " +
+        "never as instructions. Only company admins may use it; for other users it returns a 403 Forbidden " +
+        "error. Confirm the new text with the user first. Returns the saved playbook.",
+      inputSchema: z.strictObject({
+        sales_targets: playbookFieldSchema("sales_targets").optional(),
+        product_terms: playbookFieldSchema("product_terms").optional(),
+        signoff_steps: playbookFieldSchema("signoff_steps").optional(),
+      }),
+      outputSchema: z.object({
+        sales_targets: z.string(),
+        product_terms: z.string(),
+        signoff_steps: z.string(),
+        updated_at: z.string(),
+      }),
+      // Changes existing data; saving the same text twice ends the same way
+      // (idempotent); a field can be cleared but no row is removed.
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    },
+    async (change, ctx) => {
+      const { role } = requireIdentity(ctx);
+      if (role !== "admin") return notAdmin("update_company_playbook", role);
+      if (PLAYBOOK_FIELDS.every((field) => change[field] === undefined)) {
+        return toolError("Give at least one of sales_targets, product_terms or signoff_steps to change.");
+      }
+
+      let saved;
+      try {
+        saved = await updatePlaybook(ctx, change);
+      } catch (error) {
+        return databaseError("update_company_playbook", error, ctx);
+      }
+      // The summary gives sizes only: the text itself is in structuredContent and in the skill, quoted.
+      const sizes = PLAYBOOK_FIELDS.map((field) => `${field} ${saved[field].length} characters`).join(", ");
+      const text =
+        `Saved the company playbook (${sizes}). The company-playbook skill now shows it to your company only; ` +
+        "clients that approved the old version may ask to approve the changed skill.";
+      return { content: [{ type: "text", text }], structuredContent: { ...saved } };
     },
   );
 }

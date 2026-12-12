@@ -11,7 +11,7 @@
  *   - the tests: the matching test databases on branch step-08-test.
  *
  * Adding an enterprise company with its own database = one new entry here,
- * one new Hyperdrive binding in wrangler.jsonc, then migrate-all.
+ * one new Hyperdrive binding in cloudflare.config.ts, then migrate-all.
  *
  * No imports, so Node scripts can import this file directly.
  */

@@ -13,6 +13,9 @@
  * does not move rows between databases: a company moved later would stop
  * seeing the rows it already has in the other database.
  */
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { TENANT_DATABASES, type TenantBinding } from "../src/tenant-databases.ts";
 
 const [orgId, tier, flag] = process.argv.slice(2);
@@ -30,8 +33,13 @@ if (!binding) {
   process.exit(1);
 }
 
-const where = flag === "--remote" ? "--remote" : "--local";
+// Step 10, Phase B: cf d1 query takes the database ID (not its name) and runs
+// against the REMOTE database unless --local is given. The ID is read from
+// cloudflare.config.ts (an id is not a secret).
+const configText = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "cloudflare.config.ts"), "utf8");
+const d1Id = /AUTH_DB:\s*bindings\.d1\(\{[^}]*\bid:\s*"([^"]+)"/.exec(configText)?.[1] ?? "<AUTH_DB id from cloudflare.config.ts>";
+const where = flag === "--remote" ? "" : " --local";
 const sql = `UPDATE tenant SET tier = '${tier}', databaseBinding = '${binding}' WHERE organizationId = '${orgId}'; SELECT organizationId, tier, databaseBinding FROM tenant WHERE organizationId = '${orgId}';`;
 console.log(`Moves company ${orgId} to tier ${tier} (binding ${binding}, database ${TENANT_DATABASES[binding].database}).`);
 console.log("Run this from step-10-skills-over-mcp (it changes no data rows, only the routing):\n");
-console.log(`node .\\node_modules\\wrangler\\bin\\wrangler.js d1 execute learn-mcp-step-10-auth ${where} --command "${sql}"`);
+console.log(`npx cf d1 query ${d1Id}${where} --sql "${sql}"`);

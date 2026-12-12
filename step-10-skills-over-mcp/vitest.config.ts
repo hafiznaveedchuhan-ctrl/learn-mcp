@@ -43,11 +43,17 @@ for (const [binding, { testDatabase }] of Object.entries(TENANT_DATABASES)) {
 }
 
 // Runs the tests inside the real Workers runtime (workerd), using the same
-// wrangler config (and compatibility date) the Worker is deployed with.
+// cloudflare.config.ts (and compatibility date) the Worker is deployed with
+// (step 10, Phase B: `config: true` replaces step 09's wrangler configPath).
+// Its Hyperdrive dev connection strings read the CLOUDFLARE_HYPERDRIVE_LOCAL_*
+// variables set above, so they point at the test databases.
 export default defineConfig({
+  // Step 10, Phase B: the zod/v4 alias moved from wrangler.jsonc to the Vite
+  // configs (vite.config.ts for the build, here for the tests).
+  resolve: { alias: { "zod/v4": "zod" } },
   plugins: [
     cloudflareTest({
-      wrangler: { configPath: "./wrangler.jsonc" },
+      config: true,
       // Step 08, Phase C: no remote proxy session, so the tests need no
       // Cloudflare login and no network for Workers AI, and can never spend
       // neurons. The AI binding is never called in tests (the test embedder
@@ -70,14 +76,14 @@ export default defineConfig({
           TEST_OWNER_ENTERPRISE_DATABASE_URL: ownerUrlByBinding.HYPERDRIVE_ENTERPRISE!,
           // Step 08, Phase C: TEST-ONLY. Selects the deterministic test embedder
           // (src/test-embedder.ts) in selectEmbedder(). Set here and nowhere
-          // else: never in wrangler.jsonc (test/embed.test.ts scans for it).
+          // else: never in cloudflare.config.ts (test/embed.test.ts scans for it).
           TEST_EMBEDDER: "hash-bow-v1",
         },
       },
     }),
   ],
   // Step 08, Phase C: a constant only the TEST build has. selectEmbedder()
-  // also requires it, so a deployed Worker (built by Wrangler, which never
+  // also requires it, so a deployed Worker (built by cf build, which never
   // defines it) can't use the test embedder even if someone sets a secret
   // named TEST_EMBEDDER.
   define: {
@@ -92,7 +98,7 @@ export default defineConfig({
     // pre-bundles pg into one module first (Cloudflare's "module resolution"
     // known issue). Node's built-in modules (net, events, dns, ...) stay
     // external: the Workers runtime provides them (Node.js compatibility).
-    // Wrangler's own build for deploy bundles pg with esbuild, so this is test-only.
+    // The deploy build (cf build, Vite) bundles pg itself, so this is test-only.
     deps: {
       optimizer: {
         ssr: {

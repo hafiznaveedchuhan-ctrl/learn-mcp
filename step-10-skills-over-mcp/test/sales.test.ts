@@ -82,7 +82,7 @@ beforeAll(async () => {
 });
 
 describe("tools/list", () => {
-  it("lists exactly the sixteen tools; only the five writers are not read-only, and none takes SQL, a company or a user", async () => {
+  it("lists exactly the seventeen tools; only the six writers are not read-only, and none takes SQL, a company or a user", async () => {
     const res = await mcpRequest<{
       tools: Array<{ name: string; annotations?: { readOnlyHint?: boolean }; inputSchema: { properties?: Record<string, unknown> } }>;
     }>(known.token, "tools/list", {});
@@ -103,9 +103,10 @@ describe("tools/list", () => {
       "open_order_form", // step 09, Phase E (read-only)
       "remove_member", // step 07, Phase E
       "search_sales_policy", // step 08, Phase D
+      "update_company_playbook", // step 10, Phase D (admin-only writer)
       "update_company_settings", // step 07, Phase E
     ]);
-    const writers = ["create_order", "update_company_settings", "invite_member", "remove_member", "add_policy_document"];
+    const writers = ["create_order", "update_company_settings", "invite_member", "remove_member", "add_policy_document", "update_company_playbook"];
     const forbidden = ["sql", "query", "orgId", "org_id", "userId", "user_id", "companyId", "organizationId"];
     for (const tool of tools) {
       expect(tool.annotations?.readOnlyHint, tool.name).toBe(!writers.includes(tool.name));

@@ -117,10 +117,13 @@ describe("only the test configuration can select the test embedder", () => {
   // Vite reads these files as text when the test is built.
   const sources = import.meta.glob<string>("../src/*.ts", { query: "?raw", import: "default", eager: true });
   const files = Object.entries(sources).map(([path, text]) => ({ file: path.replace("../src/", ""), text }));
-  const wrangler = Object.values(import.meta.glob<string>("../wrangler.jsonc", { query: "?raw", import: "default", eager: true }))[0]!;
+  // Step 10, Phase B: the Worker's config moved from wrangler.jsonc to cloudflare.config.ts,
+  // and its build settings to vite.config.ts. Both are checked.
+  const workerConfig = Object.values(import.meta.glob<string>("../cloudflare.config.ts", { query: "?raw", import: "default", eager: true }))[0]!;
+  const viteConfig = Object.values(import.meta.glob<string>("../vite.config.ts", { query: "?raw", import: "default", eager: true }))[0]!;
   const vitestConfig = Object.values(import.meta.glob<string>("../vitest.config.ts", { query: "?raw", import: "default", eager: true }))[0]!;
 
-  it("E6. src/ and wrangler.jsonc can't select it; vitest.config.ts is the one place that does", () => {
+  it("E6. src/, cloudflare.config.ts and vite.config.ts can't select it; vitest.config.ts is the one place that does", () => {
     expect(files.map((f) => f.file)).toEqual(expect.arrayContaining(["embed.ts", "test-embedder.ts"]));
     // Only src/embed.ts names the binding, or imports the test embedder.
     // Whole word: TEST_EMBEDDER_MODEL (the model's name) is not the binding.
@@ -131,11 +134,14 @@ describe("only the test configuration can select the test embedder", () => {
       expect(f.text, f.file).not.toMatch(/TEST_EMBEDDER\s*[=:]/);
       expect(f.text, f.file).not.toMatch(/__TEST_BUILD__\s*=(?!=)/); // an assignment, not a comparison (===)
     }
-    // wrangler.jsonc: never the binding, never a define; and it DOES bind the real model.
-    expect(wrangler).not.toContain("TEST_EMBEDDER");
-    expect(wrangler).not.toContain("__TEST_BUILD__");
-    expect(wrangler).not.toMatch(/"define"/);
-    expect(wrangler).toMatch(/"ai"\s*:\s*\{\s*"binding"\s*:\s*"AI"/);
+    // cloudflare.config.ts and vite.config.ts: never the binding, never a define;
+    // and the Worker config DOES bind the real model.
+    for (const [name, text] of [["cloudflare.config.ts", workerConfig], ["vite.config.ts", viteConfig]] as const) {
+      expect(text, name).not.toContain("TEST_EMBEDDER");
+      expect(text, name).not.toContain("__TEST_BUILD__");
+      expect(text, name).not.toMatch(/\bdefine\s*:/);
+    }
+    expect(workerConfig).toMatch(/\bAI:\s*bindings\.ai\(/);
     // The test config is where both are set.
     expect(vitestConfig).toMatch(/TEST_EMBEDDER:\s*"hash-bow-v1"/);
     expect(vitestConfig).toMatch(/__TEST_BUILD__:\s*"true"/);

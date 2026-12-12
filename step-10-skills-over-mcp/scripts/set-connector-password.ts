@@ -25,7 +25,7 @@
  *     step-10     -> .env.connector-step-10
  *       CONNECTOR_DATABASE_URL             (neondb)
  *       CONNECTOR_DATABASE_URL_ENTERPRISE  (stockroom_enterprise)
- *       (read into $conn for `wrangler hyperdrive create`)
+ *       (used to build the git-ignored hyperdrive.json for `cf hyperdrive create`, Phase G)
  *   Only those lines are created or replaced; any other line in the file stays.
  *   Both files match ".env.*" in the repo's .gitignore.
  * - It prints only the target label, the database the server reports, the file

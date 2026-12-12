@@ -7,12 +7,12 @@ import { workersCimdFetch } from "./cimd-fetch";
 /**
  * What the auth setup needs from the Worker's environment. Kept as its own
  * type (not the generated Env) so the Better Auth CLI can build the same
- * config in Node, with a local D1 from wrangler's getPlatformProxy.
+ * config in Node, with an in-memory SQLite database (auth.cli.ts).
  */
 export interface AuthEnv {
   /** D1 database for auth data only: users, sessions, OAuth clients, companies, members. */
   AUTH_DB: D1Database;
-  /** Signs cookies and the signed OAuth query; encrypts keys. From .dev.vars or a Wrangler secret. */
+  /** Signs cookies and the signed OAuth query; encrypts keys. From .dev.vars or a Worker secret (cf workers secrets update). */
   BETTER_AUTH_SECRET: string;
   /** Public origin of this Worker, e.g. https://learn-mcp-step-10.<you>.workers.dev */
   BETTER_AUTH_URL: string;

@@ -8,7 +8,7 @@
  * import, turned into a string by the default "Text" module rule for *.html.
  */
 import { describe, expect, it } from "vitest";
-import ordersTableHtml from "../widgets/dist/orders-table.html";
+import ordersTableHtml from "../widgets/dist/orders-table.html?raw";
 
 /** Every widget folder (widgets/src/<name>/index.html), keyed by name. */
 const sourceEntries = import.meta.glob<string>("../widgets/src/*/index.html", { query: "?raw", import: "default", eager: true });

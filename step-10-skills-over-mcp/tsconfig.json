@@ -4,7 +4,7 @@
     "module": "ESNext",
     "moduleResolution": "bundler",
     "lib": ["ES2024"],
-    "types": ["./worker-configuration.d.ts", "node", "@cloudflare/vitest-plugin/types"],
+    "types": ["node", "@cloudflare/vitest-plugin/types"],
     "strict": true,
     "noEmit": true,
     "isolatedModules": true,
@@ -14,5 +14,7 @@
     // ".ts" in relative imports. Allowed because tsc only type-checks (noEmit).
     "allowImportingTsExtensions": true
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts", "vitest.config.ts", "auth.cli.ts"]
+  // Step 10, Phase B: the Worker's Env types come from `cf workers types`
+  // (.cloudflare/types). Dot-folders are skipped by wildcards, so it is listed.
+  "include": ["src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts", "vitest.config.ts", "vite.config.ts", "cloudflare.config.ts", "auth.cli.ts", ".cloudflare/types"]
 }

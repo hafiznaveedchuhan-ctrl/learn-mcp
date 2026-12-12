@@ -13,7 +13,7 @@
  * Secrets, read from the environment and NEVER printed:
  *   DATABASE_URL           the owner's string (.env.dev or .env.step-10)
  *   CLOUDFLARE_ACCOUNT_ID  and WORKERS_AI_API_TOKEN (.env.workers-ai, git-ignored)
- * CLOUDFLARE_API_TOKEN is never read: Wrangler uses that name for deploys.
+ * CLOUDFLARE_API_TOKEN is never read: the Cloudflare CLI uses that name for deploys.
  *
  * --test-embedder uses the deterministic test embedder instead of the model
  * (no token, no network). Refused for step-10, the live branch: its vectors

@@ -2,7 +2,7 @@
  * Step 08, Phase C: turning text into vectors (embeddings).
  *
  * The model is bge-m3 on Workers AI ("@cf/baai/bge-m3"), called through the
- * Worker's AI binding (wrangler.jsonc). Its vectors have 1,024 numbers (book
+ * Worker's AI binding (cloudflare.config.ts). Its vectors have 1,024 numbers (book
  * field guide F4), which is what the vector(1024) columns of migration 0009
  * hold. Every vector is CHECKED before it is used: exactly 1,024 finite
  * numbers, one per text, never all zeros. A wrong shape fails loudly here
@@ -104,7 +104,7 @@ export function workersAiEmbedder(ai: AiRunner): Embedder {
 
 /**
  * Defined ONLY by vitest.config.ts (define: { __TEST_BUILD__: "true" }).
- * Wrangler's build never defines it, so in a deployed Worker `typeof` says
+ * The deploy build (cf build) never defines it, so in a deployed Worker `typeof` says
  * "undefined" and the test embedder can't be selected, not even by a secret
  * someone names TEST_EMBEDDER.
  */
@@ -132,7 +132,7 @@ export function selectEmbedder(env: object): Embedder {
   }
   const ai = (env as { AI?: unknown }).AI;
   if (typeof ai !== "object" || ai === null || typeof (ai as { run?: unknown }).run !== "function") {
-    throw new Error("Workers AI binding AI is missing: add it to wrangler.jsonc");
+    throw new Error("Workers AI binding AI is missing: add it to cloudflare.config.ts");
   }
   return workersAiEmbedder(ai as AiRunner);
 }

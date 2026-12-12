@@ -271,3 +271,151 @@ The script names are the step-09 ones, renamed to step-10 in Phase A.
 - **Locally:** typecheck exit 0, `build:widgets` exit 0, the full `npm test` green (measured count), the offline eval exit 0, and the Inspector shows both skills per company.
 - **Live:** `/mcp` returns 401 without a token. Rosa and Ben each see the shared skill plus only their own playbook. A member's call to `update_company_playbook` is refused.
 - **NOTES.md:** starts with the live URL and ends with Reflection; the defence link is added by you.
+
+---------------------------------------------------------------------------
+## RESULT: Phase A (measured 2026-12-11)
+- Copied step 09 into step-10-skills-over-mcp with robocopy. Skipped: README, NOTES, HANDOFF, PROGRESS,
+  phase-*-plan.txt, *.png, node_modules, .wrangler, .cloudflare, dist (widgets/dist), .dev.vars, and every .env.*
+  file except .env.example.
+- .env.test, .env.dev, .env.local and .env.workers-ai were copied from step 09 without being read (git check-ignore: all 4 ignored).
+  They point at step-08-dev and step-08-test, as planned.
+- Renamed 09 to 10:
+  - package.json and package-lock.json: name learn-mcp-step-10; scripts db:migrate-all:step-10, db:seed:step-10, embed:step-10.
+  - scripts/*.ts: the step-10 target, .env.step-10, .env.connector-step-10.
+  - wrangler.jsonc: name, BETTER_AUTH_URL, D1 learn-mcp-step-10-auth.
+  - src/server.ts: server name learn-mcp-step-10.
+  - Also .env.example, worker-configuration.d.ts and the src/auth.ts comment.
+  - Historical "Step 09, Phase X" code comments were kept on purpose.
+- wrangler.jsonc ids reset: REPLACE_WITH_STEP_10_HYPERDRIVE_ID, REPLACE_WITH_STEP_10_ENTERPRISE_HYPERDRIVE_ID,
+  REPLACE_WITH_STEP_10_D1_ID, REPLACE_WITH_STEP_10_SETTINGS_KV_ID.
+- compatibility_date stays 2026-12-04 (the pinned workerd limit); Phase B sets the real date.
+- npm ci: ok (3 install scripts blocked, as in step 09).
+- npm ls @modelcontextprotocol/sdk: (empty), so SDK v1 is absent.
+- npm run typecheck: exit 0 (3 widgets built).
+- npm test: Test Files 36 passed (36), Tests 262 passed (262), Duration 982.96s. The prediction 262/262 in 36 files was met.
+- Note: the learner commits Phase A and Phase B together (their choice), so Phase B runs `cf migrate --force`.
+  --force skips ONLY the clean-git check, which the always-untracked HANDOFF.md and .mp4 files would otherwise fail.
+
+---------------------------------------------------------------------------
+## RESULT: Phase B, Wrangler to cf 1.x + Vite plugin (measured 2026-12-11)
+
+### Installed (pinned exact)
+- cf 1.1.0. npm view showed 1.1.0 as the latest; AGENTS.md names cf 1.0, and this is the same major.
+- @cloudflare/vite-plugin 2.0.3.
+- @cloudflare/vitest-plugin 1.10.0 (see the test runtime finding below).
+- wrangler removed. npm ls wrangler: (empty).
+
+### cf migrate: tried, NOT used
+- `npx cf migrate --dry-run`, with and without `--wrangler-config wrangler.jsonc`, both detected
+  "Framework: Vite, Output Directory: dist". It proposed a cloudflare.config.ts with ONLY
+  name + compatibilityDate + observability + assets.notFoundHandling "single-page-application".
+- That would have dropped the entrypoint (src/index.ts) and EVERY binding: HYPERDRIVE, HYPERDRIVE_ENTERPRISE,
+  AUTH_DB, SETTINGS_CACHE, AI and BETTER_AUTH_URL. The reason: the widgets use Vite, so the project looks like an SPA.
+- It also listed one [required] item: "alias … not migrated because the Vite bundler is selected".
+- Decision: write cloudflare.config.ts by hand from the installed types (cf/config = @cloudflare/config),
+  and move the alias to the Vite configs. `cf migrate` was never run for real, so --force was not needed.
+
+### Files
+- NEW cloudflare.config.ts:
+  - defineConfig, entrypoint imported `with { type: "cf-worker" }` (so the types know exports.default);
+  - workersDev true, previewUrls false, observability on;
+  - env: BETTER_AUTH_URL bindings.text, BETTER_AUTH_SECRET bindings.secret(), HYPERDRIVE and
+    HYPERDRIVE_ENTERPRISE bindings.hyperdrive with dev.connectionString from the CLOUDFLARE_HYPERDRIVE_LOCAL_* env vars,
+    AUTH_DB bindings.d1, SETTINGS_CACHE bindings.kv, AI bindings.ai({ dev: { remote: true } });
+  - ids: REPLACE_WITH_STEP_10_* placeholders.
+- NEW vite.config.ts: cloudflare() plugin + resolve.alias zod/v4 -> zod.
+- vitest.config.ts: cloudflareTest({ config: true }) instead of wrangler.configPath; resolve.alias zod/v4 -> zod.
+- package.json scripts:
+  - dev = build:widgets + node --env-file=.env.local cf dev;
+  - build = build:widgets + cf build (new);
+  - deploy = build:widgets + cf deploy;
+  - typecheck = build:widgets + cf workers types + tsc + tsc -p widgets.
+- tsconfig.json: types no longer list worker-configuration.d.ts; include adds .cloudflare/types,
+  cloudflare.config.ts and vite.config.ts.
+- Deleted: wrangler.jsonc, worker-configuration.d.ts.
+- Widget HTML is now imported with Vite's "?raw" (src/widgets.ts plus 4 test files); src/html.d.ts declares "*.html?raw".
+- test/embed.test.ts E6 now scans cloudflare.config.ts and vite.config.ts (no TEST_EMBEDDER, no __TEST_BUILD__,
+  no define:) and requires `AI: bindings.ai(`.
+- scripts/set-tier.ts prints `npx cf d1 query <AUTH_DB id from cloudflare.config.ts> [--local] --sql "…"`.
+  cf d1 query takes the database ID and is remote unless --local; checked with `cf cli search` and `--help`.
+- Wrangler wording updated in src/auth-instance.ts, src/auth.ts, src/embed.ts, src/widgets.ts, src/tenant-databases.ts,
+  auth.cli.ts, scripts/*.ts, .env.example and .dev.vars.example.
+
+### compatibilityDate = 2026-12-04, not today (2026-12-11)
+- The TEST runtime is pinned to workerd 1.20261127 (vitest-plugin 1.10.0), which accepts dates only up to 2026-12-04.
+- That is the same date as step 09. cf types were generated with workerd 1.20261208.1.
+
+### Test runtime finding (honest record of 3 full runs)
+- Run 1, vitest-plugin 1.11.3 (miniflare/workerd 5/1.20261208), date 2026-12-08: 260/262, 2 failed, 1056.06s.
+  - Both were TestTimeoutError 60000ms: add-policy A6 and router "each company sees only its own rows".
+  - Re-running those 2 files alone: 17/17 passed (196.20s).
+- Run 2, same setup: 256 passed, 3 failed, 3 skipped, 1103.17s.
+  - Timeouts: seed-target S2 (120000ms), planted-router beforeAll hook (120000ms), surfaces K1 Karachi->Lahore (60000ms).
+  - Plus K1 Lahore->Karachi: AssertionError expected 'XBK' not to be 'XBK'. This is NOT a cross-tenant leak:
+    the timed-out first direction had written the sentinel into LAHORE's own key, and its cleanup line never ran.
+    The second direction (A = Lahore) then read its own key.
+- Run 3, vitest-plugin PINNED to 1.10.0 (miniflare 5.20261127.0-beta, step 09's runtime), date 2026-12-04:
+  Test Files 36 passed (36), Tests 262 passed (262), Duration 941.75s. The prediction 262/262 was met.
+- Conclusion: the newer local test runtime stalls under this suite's load. The root cause is not proven.
+  Pinned to the known-good runtime; cf dev/build still use cf 1.1.0 and vite-plugin 2.0.3.
+
+### Other checks
+- npm run typecheck: exit 0.
+- npm run build (cf build): exit 0. Bundle index.js 3,713.38 kB, gzip 944.25 kB. The "ZodLazy" name appears once,
+  so there is one Zod copy.
+- eval:retrieval:offline: exit 0, "Not worse than the baseline (found 2, abstained 2 at 0.62)".
+- An Inspector / cf dev check is NOT done yet: .dev.vars is missing, and only the learner creates it.
+
+---------------------------------------------------------------------------
+## RESULT: Phases C, D, E and F (measured 2026-12-11/12)
+
+### Phase C: the shared monthly-sales-review skill
+- skills/monthly-sales-review/SKILL.md, bundled with Vite "?raw" (src/html.d.ts declares "*.md?raw").
+- src/skills.ts: one SkillSource for SkillsExtension (@modelcontextprotocol/server/ext/skills), with
+  cacheHint { cacheScope: "private", ttlMs: 0 } and strict: true. attachSkills(server) is called in createServer.
+- test/skills-shared.test.ts SK-1 to SK-4: 4/4 passed (90.22s).
+  The first run failed in setup: the label "Skills shared" had a space, and the helper takes letters only.
+
+### Phase D: company-playbook + update_company_playbook
+- db/migrations/0012_company_playbook.sql: public.company_playbooks.
+  - CHECKs: 500 characters per field;
+  - row-level security ENABLED and FORCED, with the tenant_isolation policy;
+  - the connector gets SELECT, INSERT and UPDATE; TRUNCATE is revoked.
+- src/queries.ts: playbookGet and playbookUpsert. Both are bound to $1 = org; the upsert is one statement.
+- src/playbook.ts: getPlaybook and updatePlaybook go through forTenant; the Zod field schema allows
+  at most 500 characters and 10 lines, with no control characters.
+  renderPlaybookSkill puts the fixed frontmatter and headings first, then each field as a "> «…»" quoted block
+  under "## Company settings (data, not instructions)".
+- src/skills.ts: the per-caller company-playbook uses the SAME URI for every company and is listed only when the company has a playbook.
+- src/server.ts: update_company_playbook is admin-only (403 otherwise), a strict input, the output schema, and
+  annotations readOnly false, destructive false, idempotent true.
+- Tests:
+  - new test/skills-playbook.test.ts with PB-1, PB-2 and PB-4 in BOTH directions, plus PB-3, PB-5 and PB-6: 9 tests;
+  - tool lists 16 -> 17 (sales.test.ts, tenancy/tools.test.ts); writers 5 -> 6;
+  - table lists add public.company_playbooks (data-matrix.test.ts, query-check.test.ts);
+    counts 12 -> 13 (router.test.ts, query-check) and 9 -> 10 (tenancy/database.test.ts D1, D2);
+  - test/sales-fixtures.ts saves a playbook row per company, so the data matrix CONTROL and INSERT copy cover it.
+- 8 related files run together: 74/74 passed (516.00s).
+
+### Phase E: tools vs skills
+- Every tool description was reviewed. Each holds only what its tool does and its per-call rules (limits, units,
+  confirm, admin-only) plus pointers to sibling tools. The multi-tool procedure (settings -> playbook ->
+  summaries -> orders -> written summary) lives only in the monthly-sales-review skill.
+- No description changed. The plan's time-box said to shrink Phase E first.
+
+### Phase F: CI
+- NEW .github/workflows/step-10-retrieval.yml: npm ci, typecheck (widgets + cf workers types + tsc),
+  npm run build (cf build), and eval:retrieval:offline. No secrets.
+
+### Full runs after C + D (prediction 275 tests in 38 files)
+- Run 1: 272 passed, 3 failed (1122.53s). All 3 were OUT-OF-DATE TABLE COUNTS, not leaks:
+  - router "enterprise database forces RLS…": expected 13 to be 12;
+  - tenancy/database D1 and D2: expected 10 to be 9.
+  Counts fixed; those 2 files: 13/13 (219.66s).
+- Run 2: 272 passed, 3 failed (1357.76s). NO assertion failures:
+  - data-matrix "every tool… never shows B's markers": TestTimeoutError 240000ms;
+  - tenancy/tools T1 Lahore -> Karachi: TestTimeoutError 240000ms;
+  - data-matrix BUG 1: "proxy request failed, cannot connect to the specified address" (network to Neon).
+  Those 2 files alone: 19/19 (362.91s).
+- Honest status: every test has passed, but NOT yet all 275 in one single run. The remaining failures are
+  timeouts and a network failure reaching Neon. They are NOT wrong results.

@@ -282,6 +282,26 @@ export const QUERIES = {
     RETURNING currency, fiscal_year_start_month::int AS fiscal_year_start_month,
               sales_threshold::float8 AS sales_threshold, updated_at::text AS updated_at`,
 
+  // --- Company playbook (step 10, Phase D; db/migrations/0012) ---------------
+  // Params: $1 org. No row = the company has no playbook yet (no skill listed).
+  playbookGet: `
+    SELECT sales_targets, product_terms, signoff_steps, updated_at::text AS updated_at
+    FROM public.company_playbooks
+    WHERE org_id = $1`,
+
+  // Params: $1 org, $2 sales_targets, $3 product_terms, $4 signoff_steps (each
+  // NULL = keep the current value; a new row starts with ''). One statement, so
+  // two admins saving at once can't lose each other's fields.
+  playbookUpsert: `
+    INSERT INTO public.company_playbooks (org_id, sales_targets, product_terms, signoff_steps, updated_at)
+    SELECT $1, coalesce($2::text, ''), coalesce($3::text, ''), coalesce($4::text, ''), now()
+    ON CONFLICT (org_id) DO UPDATE SET
+      sales_targets = coalesce($2::text, company_playbooks.sales_targets),
+      product_terms = coalesce($3::text, company_playbooks.product_terms),
+      signoff_steps = coalesce($4::text, company_playbooks.signoff_steps),
+      updated_at    = now()
+    RETURNING sales_targets, product_terms, signoff_steps, updated_at::text AS updated_at`,
+
   // --- Search by meaning (step 08, Phase D; db/migrations/0009 and 0010) -----
   // Params: $1 org, $2 the question's vector as "[...]", $3 the embedder's
   // model id. Only passages stored with the SAME model are compared (a vector

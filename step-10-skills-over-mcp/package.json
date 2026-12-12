@@ -4,11 +4,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "npm run build:widgets && node --env-file=.env.local ./node_modules/wrangler/bin/wrangler.js dev",
+    "dev": "npm run build:widgets && node --env-file=.env.local ./node_modules/cf/bin/cf dev",
     "build:widgets": "node widgets/build.ts",
-    "deploy": "npm run build:widgets && wrangler deploy",
+    "build": "npm run build:widgets && cf build",
+    "deploy": "npm run build:widgets && cf deploy",
     "test": "npm run build:widgets && vitest run",
-    "typecheck": "npm run build:widgets && wrangler types && tsc && tsc -p widgets/tsconfig.json",
+    "typecheck": "npm run build:widgets && cf workers types && tsc && tsc -p widgets/tsconfig.json",
     "db:migrate-all:dev": "node --env-file=.env.dev scripts/migrate-all.ts step-08-dev",
     "db:migrate-all:step-10": "node --env-file=.env.step-10 scripts/migrate-all.ts step-10",
     "db:explain:dev": "node --env-file=.env.dev scripts/explain-search.ts step-08-dev",
@@ -36,6 +37,7 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@cloudflare/vite-plugin": "2.0.3",
     "@cloudflare/vitest-plugin": "1.10.0",
     "@types/node": "26.6.11",
     "@types/pg": "8.23.1",
@@ -43,10 +45,10 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
     "auth": "1.7.29",
+    "cf": "1.1.0",
     "typescript": "7.0.2",
     "vite": "8.4.0",
     "vite-plugin-singlefile": "2.3.4",
-    "vitest": "5.1.2",
-    "wrangler": "4.169.0"
+    "vitest": "5.1.2"
   }
 }

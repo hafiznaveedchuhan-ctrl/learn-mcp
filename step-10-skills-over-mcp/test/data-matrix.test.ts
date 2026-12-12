@@ -165,6 +165,7 @@ describe("data matrix: the database (as the connector, acting as company A)", ()
   it("covers every table with org_id, and each has row-level security ENABLED and FORCED", () => {
     expect(tables.map((t) => t.table)).toEqual([
       "public.categories",
+      "public.company_playbooks", // step 10, Phase D (0012)
       "public.company_settings", // step 07, Phase E (0008)
       "public.customers",
       "public.order_items",
@@ -206,9 +207,10 @@ describe("data matrix: the database (as the connector, acting as company A)", ()
     });
     expect(leaks).toEqual([]);
     expect(control).toEqual([]);
-    // The control covers the nine tables the tools read (seven until step 08 Phase B).
+    // The control covers the ten tables the tools read (nine until step 10 Phase D, seven until step 08 Phase B).
     expect(readable()).toEqual([
       "public.categories",
+      "public.company_playbooks", // step 10, Phase D (0012)
       "public.company_settings",
       "public.customers",
       "public.order_items",
@@ -218,7 +220,7 @@ describe("data matrix: the database (as the connector, acting as company A)", ()
       "public.products",
       "staging.flat_sales",
     ]);
-    // 12 tables x 4 checks (10 until step 08 Phase B), each in its own savepoint: many round trips from this
+    // 13 tables x 4 checks (12 until step 10 Phase D, 10 until step 08 Phase B), each in its own savepoint: many round trips from this
     // machine to Neon (measured: 41 s in one run, over 60 s in a slower one).
   }, 120_000);
 

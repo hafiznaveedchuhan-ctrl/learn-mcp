@@ -112,6 +112,13 @@ export async function insertKnownCompany(
          VALUES ($1, 'USD', 1, $2) ON CONFLICT (org_id) DO NOTHING`,
         [orgId, 100 * scale],
       );
+      // Step 10, Phase D (0012): a saved playbook row with the marker label, so
+      // the data matrix CONTROL (and its INSERT copy) also covers company_playbooks.
+      await c.query(
+        `INSERT INTO public.company_playbooks (org_id, sales_targets, product_terms, signoff_steps)
+         VALUES ($1, $2, '', '') ON CONFLICT (org_id) DO NOTHING`,
+        [orgId, named("Playbook targets")],
+      );
       // Step 08, Phase B: one policy document with two passages (marker text),
       // so the data matrix's CONTROL and the no-WHERE checks also see the
       // company's own rows in policy_documents and policy_passages.

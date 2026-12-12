@@ -71,7 +71,8 @@ describe("attempt 4: row-level security, with the WHERE clause removed, as the c
     expect(tables).toContain("public.company_settings");
     // Step 08, Phase B (0009): the policy tables are covered by the same no-WHERE check.
     expect(tables).toEqual(expect.arrayContaining(["public.policy_documents", "public.policy_passages"]));
-    expect(tables.length).toBe(9);
+    expect(tables).toContain("public.company_playbooks"); // step 10, Phase D (0012)
+    expect(tables.length).toBe(10); // 9 until step 10 Phase D
     expect(await visibleCompanies("HYPERDRIVE", c.karachi.orgId, tables)).toEqual(only(tables, [c.karachi.orgId])); // control too
     expect(await visibleCompanies("HYPERDRIVE", c.lahore.orgId, tables)).toEqual(only(tables, []));
     expect(await visibleCompanies("HYPERDRIVE", null, tables)).toEqual(only(tables, []));
@@ -80,7 +81,8 @@ describe("attempt 4: row-level security, with the WHERE clause removed, as the c
   it("D2. enterprise database (stockroom_test_enterprise): Lahore sees only Lahore; Karachi and no company see nothing", async () => {
     const tables = await readableOrgTables("HYPERDRIVE_ENTERPRISE");
     expect(tables).toEqual(expect.arrayContaining(["public.policy_documents", "public.policy_passages"]));
-    expect(tables.length).toBe(9);
+    expect(tables).toContain("public.company_playbooks"); // step 10, Phase D (0012)
+    expect(tables.length).toBe(10); // 9 until step 10 Phase D
     expect(await visibleCompanies("HYPERDRIVE_ENTERPRISE", c.lahore.orgId, tables)).toEqual(only(tables, [c.lahore.orgId])); // control too
     expect(await visibleCompanies("HYPERDRIVE_ENTERPRISE", c.karachi.orgId, tables)).toEqual(only(tables, []));
     expect(await visibleCompanies("HYPERDRIVE_ENTERPRISE", null, tables)).toEqual(only(tables, []));

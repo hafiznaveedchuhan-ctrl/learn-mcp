@@ -14,7 +14,7 @@
  */
 import { RESOURCE_MIME_TYPE, RESOURCE_URI_META_KEY } from "@modelcontextprotocol/ext-apps/server";
 import { beforeAll, describe, expect, it } from "vitest";
-import orderFormHtml from "../widgets/dist/order-form.html";
+import orderFormHtml from "../widgets/dist/order-form.html?raw";
 import { ORDER_FORM_URI } from "../src/widgets";
 import { callTool, mcpRequest, type RpcResult, type ToolResult } from "./mcp-client";
 import { DIRECTIONS, mentions, orderCount, pair, setupTwoCompanies, type Company, type TwoCompanies } from "./tenancy/companies";

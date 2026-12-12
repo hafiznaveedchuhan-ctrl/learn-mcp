@@ -2,8 +2,8 @@
  * Step 09: the ONE place the server knows about its MCP Apps widgets.
  *
  * Each widget is a React app built by `npm run build:widgets` into ONE
- * self-contained HTML file (widgets/dist/<name>.html). Wrangler bundles the
- * import below as a string (its default "Text" module rule for *.html), so the
+ * self-contained HTML file (widgets/dist/<name>.html). The Worker build bundles the
+ * import below as a string (Vite's "?raw" import, src/html.d.ts), so the
  * Worker serves it without a filesystem.
  *
  * The HTML is the SAME static page for every company: it holds no data. The
@@ -17,9 +17,9 @@
  */
 import type { McpServer } from "@modelcontextprotocol/server";
 import { RESOURCE_MIME_TYPE, registerAppResource } from "@modelcontextprotocol/ext-apps/server";
-import ordersTableHtml from "../widgets/dist/orders-table.html";
-import salesChartHtml from "../widgets/dist/sales-chart.html";
-import orderFormHtml from "../widgets/dist/order-form.html";
+import ordersTableHtml from "../widgets/dist/orders-table.html?raw";
+import salesChartHtml from "../widgets/dist/sales-chart.html?raw";
+import orderFormHtml from "../widgets/dist/order-form.html?raw";
 
 /** The orders table, shown with list_orders results. */
 export const ORDERS_TABLE_URI = "ui://stockroom/orders-table.html";

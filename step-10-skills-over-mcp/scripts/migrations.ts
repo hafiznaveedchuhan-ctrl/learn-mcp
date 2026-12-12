@@ -17,7 +17,7 @@ import { TENANT_DATABASES } from "../src/tenant-databases.ts";
  *
  * Why our own ~100 lines instead of a migration tool: you can read all of it,
  * it needs no extra account or CLI, and the tests run this exact code.
- * D1's migrations/ folder (sign-in data) is separate and applied by Wrangler.
+ * D1's migrations/ folder (sign-in data) is separate: cf d1 migrations apply <id> --dir migrations.
  */
 
 /** One migration: its file name (which also sets the order) and its SQL. */

@@ -13,7 +13,7 @@
  */
 import { RESOURCE_MIME_TYPE, RESOURCE_URI_META_KEY } from "@modelcontextprotocol/ext-apps/server";
 import { beforeAll, describe, expect, it } from "vitest";
-import salesChartHtml from "../widgets/dist/sales-chart.html";
+import salesChartHtml from "../widgets/dist/sales-chart.html?raw";
 import { ORDERS_TABLE_URI, SALES_CHART_URI } from "../src/widgets";
 import { mcpRequest } from "./mcp-client";
 import { setupTwoCompanies, type TwoCompanies } from "./tenancy/companies";

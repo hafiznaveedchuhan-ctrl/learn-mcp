@@ -15,11 +15,11 @@ export function getAuth(env: Env): Auth {
   return auth;
 }
 
-// BETTER_AUTH_SECRET is a secret (.dev.vars locally, `wrangler secret put` when
+// BETTER_AUTH_SECRET is a secret (.dev.vars locally, `npx cf workers secrets update` when
 // deployed), so it is not in the generated Env type. Fail with a clear message
 // instead of signing anything with an empty secret.
 function readAuthEnv(env: Env): AuthEnv {
   const secret = (env as Env & { BETTER_AUTH_SECRET?: string }).BETTER_AUTH_SECRET;
-  if (!secret) throw new Error("BETTER_AUTH_SECRET is not set. Add it to .dev.vars locally, or with `wrangler secret put` when deployed.");
+  if (!secret) throw new Error("BETTER_AUTH_SECRET is not set. Add it to .dev.vars locally, or with `npx cf workers secrets update BETTER_AUTH_SECRET` when deployed.");
   return { AUTH_DB: env.AUTH_DB, BETTER_AUTH_SECRET: secret, BETTER_AUTH_URL: env.BETTER_AUTH_URL };
 }
