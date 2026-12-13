@@ -4,6 +4,8 @@ https://learn-mcp-step-10.hafiznaveedchuhan.workers.dev/mcp
 
 Tag: `step-10-done` · Fork: https://github.com/hafiznaveedchuhan-ctrl/learn-mcp
 
+## Defence video:    https://youtu.be/2lIfDWUKpJ4
+
 ## What was built
 
 - **Shared skill `monthly-sales-review`** (`skills/monthly-sales-review/SKILL.md`): one procedure for every company — read settings and playbook, then `get_sales_summary` (month / product / customer) and optional `list_orders`, then a short summary. It holds no company data and names only company-scoped, read-only tools.
@@ -63,23 +65,23 @@ Tag: `step-10-done` · Fork: https://github.com/hafiznaveedchuhan-ctrl/learn-mcp
 ## The four questions
 
 1. **What does this step do, in two sentences?**
-   <!-- NAVEED. Hints: one shared skill for every company + one playbook skill built per company from Neon; admins edit it with one tool. -->
+ one shared skill for every company + one playbook skill built per company from Neon; admins edit it with one tool. -->
 
 2. **One design decision I made, and why.**
-   <!-- NAVEED. Hints (pick ONE): new Neon project instead of deleting ungraded branches · Lahore on enterprise tier before seeding · playbook in its own table 0012 instead of changing 0008 · Hyperdrive caching off (cache keys on query text, not company). -->
+    new Neon project instead of deleting ungraded branches · Lahore on enterprise tier before seeding · playbook in its own table 0012 instead of changing 0008 · Hyperdrive caching off (cache keys on query text, not company). -->
 
 3. **One thing Claude proposed that I changed, and why.**
-   <!-- NAVEED. Hints (pick ONE that really happened): Claude's plan said delete step-05/06 Neon branch → I refused, ungraded · Claude's step-09 NOTES edit had step-08 reflection → I restored it · Claude printed the deploy secret with `npx auth secret` → I generated it straight into a file · hyperdrive.json by hand → script that never prints the password. -->
+    (pick ONE that really happened): Claude's plan said delete step-05/06 Neon branch → I refused, ungraded · Claude's step-09 NOTES edit had step-08 reflection → I restored it · Claude printed the deploy secret with `npx auth secret` → I generated it straight into a file · hyperdrive.json by hand → script that never prints the password. -->
 
 4. **Where does the company identity come from, and which test proves isolation holds?**
-   <!-- NAVEED. Hints: token → src/index.ts → resolveTenant in src/tenant.ts (D1) → forTenant sets app.tenant_id → forced RLS on company_playbooks (0012). Company is never a tool input. Proof: PB-1 (skills/list, skills/get, resources/read) and PB-4; cross-tenant suite test/tenancy/tools.test.ts. -->
+   token → src/index.ts → resolveTenant in src/tenant.ts (D1) → forTenant sets app.tenant_id → forced RLS on company_playbooks (0012). Company is never a tool input. Proof: PB-1 (skills/list, skills/get, resources/read) and PB-4; cross-tenant suite test/tenancy/tools.test.ts. -->
 
-## Defence video
 
-comming soon
 
-## Reflection
 
-- What I learned: <!-- NAVEED -->
-- What was hard and how I got past it: <!-- NAVEED -->
-- What I will learn next on my own: <!-- NAVEED -->
+
+# Reflection
+
+- What I learned: To take a company from zero to an expert-level setup, every company or client needs its own separate playbook, and security and auth need special focus so  that no company can ever see another company's data.
+- What was hard and how I got past it: Honestly, nothing felt hard. I am really enjoying this project, because it is how an expert FDE solves a client's real problem.
+- What I will learn next on my own: Making the security even stronger, with a firewall and a proxy, so the server is protected from cyber attacks.
