@@ -1,0 +1,121 @@
+customer_email,order_date,product,quantity
+ayesha@ayeshastore.example,2026-10-02,Laundry Powder 2kg,2
+buying@lahoremart.example,2026-10-03,Cooking Oil 5L,3
+info@peshawartraders.example,2026-10-04,Black Tea 950g,4
+orders@gwadarfresh.example,2026-10-05,Mango Juice 1L x12,5
+orders@karachifoods.example,2026-10-06,Dishwash Liquid 750ml,6
+owner@multankiryana.example,2026-10-07,Bottled Water 1.5L x6,7
+purchase@hydsuperstore.example,2026-10-08,Shampoo 400ml,8
+sales@quettawholesale.example,2026-10-09,Hand Soap x6,9
+accounts@fsdcashcarry.example,2026-10-10,Chickpeas 1kg,10
+ayesha@ayeshastore.example,2026-10-11,Basmati Rice 5kg,11
+buying@lahoremart.example,2026-10-12,Laundry Powder 2kg,12
+buying@lahoremart.example,2026-11-03,Basmati Rice 50kg,2
+orders@gwadarfresh.example,2026-10-14,Black Tea 950g,2
+orders@karachifoods.example,2026-10-15,Mango Juice 1L x12,3
+owner@multankiryana.example,2026-10-16,Dishwash Liquid 750ml,4
+purchase@hydsuperstore.example,2026-10-17,Bottled Water 1.5L x6,5
+sales@quettawholesale.example,2026-10-18,Shampoo 400ml,6
+accounts@fsdcashcarry.example,2026-10-19,Hand Soap x6,7
+ayesha@ayeshastore.example,2026-10-20,Chickpeas 1kg,8
+buying@lahoremart.example,2026-10-21,Basmati Rice 5kg,9
+info@peshawartraders.example,2026-10-22,Laundry Powder 2kg,10
+orders@gwadarfresh.example,2026-10-23,Cooking Oil 5L,11
+orders@karachifoods.example,2026-10-24,Black Tea 950g,12
+owner@multankiryana.example,2026-10-25,Mango Juice 1L x12,1
+purchase@hydsuperstore.example,2026-10-26,Dishwash Liquid 750ml,2
+sales@quettawholesale.example,2026-10-27,Bottled Water 1.5L x6,3
+newshop@nowhere.example,2026-11-04,Black Tea 950g,1
+ayesha@ayeshastore.example,2026-10-29,Hand Soap x6,5
+buying@lahoremart.example,2026-10-30,Chickpeas 1kg,6
+info@peshawartraders.example,2026-10-31,Basmati Rice 5kg,7
+orders@gwadarfresh.example,2026-11-01,Laundry Powder 2kg,8
+orders@karachifoods.example,2026-11-02,Cooking Oil 5L,9
+owner@multankiryana.example,2026-11-03,Black Tea 950g,10
+purchase@hydsuperstore.example,2026-11-04,Mango Juice 1L x12,11
+sales@quettawholesale.example,2026-11-05,Dishwash Liquid 750ml,12
+accounts@fsdcashcarry.example,2026-11-06,Bottled Water 1.5L x6,1
+ayesha@ayeshastore.example,2026-11-07,Shampoo 400ml,2
+buying@lahoremart.example,2026-11-08,Hand Soap x6,3
+info@peshawartraders.example,2026-11-09,Chickpeas 1kg,4
+orders@gwadarfresh.example,2026-11-10,Basmati Rice 5kg,5
+ayesha@ayeshastore.example,2027-03-01,Cooking Oil 5L,3
+owner@multankiryana.example,2026-11-12,Cooking Oil 5L,7
+purchase@hydsuperstore.example,2026-11-13,Black Tea 950g,8
+sales@quettawholesale.example,2026-11-14,Mango Juice 1L x12,9
+accounts@fsdcashcarry.example,2026-10-01,Dishwash Liquid 750ml,10
+ayesha@ayeshastore.example,2026-10-02,Bottled Water 1.5L x6,11
+buying@lahoremart.example,2026-10-03,Shampoo 400ml,12
+info@peshawartraders.example,2026-10-04,Hand Soap x6,1
+orders@gwadarfresh.example,2026-10-05,Chickpeas 1kg,2
+orders@karachifoods.example,2026-10-06,Basmati Rice 5kg,3
+owner@multankiryana.example,2026-10-07,Laundry Powder 2kg,4
+purchase@hydsuperstore.example,2026-10-08,Cooking Oil 5L,5
+sales@quettawholesale.example,2026-10-09,Black Tea 950g,6
+accounts@fsdcashcarry.example,2026-10-10,Mango Juice 1L x12,7
+ayesha@ayeshastore.example,2026-10-11,Dishwash Liquid 750ml,8
+buying@lahoremart.example,2026-10-12,Bottled Water 1.5L x6,9
+info@peshawartraders.example,2026-10-13,Shampoo 400ml,10
+owner@multankiryana.example,2026-11-05,Chickpeas 1kg,0
+orders@karachifoods.example,2026-10-15,Chickpeas 1kg,12
+owner@multankiryana.example,2026-10-16,Basmati Rice 5kg,1
+purchase@hydsuperstore.example,2026-10-17,Laundry Powder 2kg,2
+sales@quettawholesale.example,2026-10-18,Cooking Oil 5L,3
+accounts@fsdcashcarry.example,2026-10-19,Black Tea 950g,4
+ayesha@ayeshastore.example,2026-10-20,Mango Juice 1L x12,5
+buying@lahoremart.example,2026-10-21,Dishwash Liquid 750ml,6
+info@peshawartraders.example,2026-10-22,Bottled Water 1.5L x6,7
+orders@gwadarfresh.example,2026-10-23,Shampoo 400ml,8
+orders@karachifoods.example,2026-10-24,Hand Soap x6,9
+owner@multankiryana.example,2026-10-25,Chickpeas 1kg,10
+purchase@hydsuperstore.example,2026-10-26,Basmati Rice 5kg,11
+sales@quettawholesale.example,2026-10-27,Laundry Powder 2kg,12
+accounts@fsdcashcarry.example,2026-10-28,Cooking Oil 5L,1
+orders@gwadarfresh.example,2026/11/06,Mango Juice 1L x12,4
+buying@lahoremart.example,2026-10-30,Mango Juice 1L x12,3
+info@peshawartraders.example,2026-10-31,Dishwash Liquid 750ml,4
+orders@gwadarfresh.example,2026-11-01,Bottled Water 1.5L x6,5
+orders@karachifoods.example,2026-11-02,Shampoo 400ml,6
+owner@multankiryana.example,2026-11-03,Hand Soap x6,7
+purchase@hydsuperstore.example,2026-11-04,Chickpeas 1kg,8
+sales@quettawholesale.example,2026-11-05,Basmati Rice 5kg,9
+accounts@fsdcashcarry.example,2026-11-06,Laundry Powder 2kg,10
+ayesha@ayeshastore.example,2026-11-07,Cooking Oil 5L,11
+buying@lahoremart.example,2026-11-08,Black Tea 950g,12
+info@peshawartraders.example,2026-11-09,Mango Juice 1L x12,1
+orders@gwadarfresh.example,2026-11-10,Dishwash Liquid 750ml,2
+orders@karachifoods.example,2026-11-11,Bottled Water 1.5L x6,3
+owner@multankiryana.example,2026-11-12,Shampoo 400ml,4
+purchase@hydsuperstore.example,2026-11-13,Hand Soap x6,5
+sales@quettawholesale.example,2026-11-14,Chickpeas 1kg,6
+accounts@fsdcashcarry.example,2026-10-01,Basmati Rice 5kg,7
+ayesha@ayeshastore.example,2026-10-02,Laundry Powder 2kg,8
+buying@lahoremart.example,2026-10-03,Cooking Oil 5L,9
+info@peshawartraders.example,2026-10-04,Black Tea 950g,10
+orders@gwadarfresh.example,2026-10-05,Mango Juice 1L x12,11
+orders@karachifoods.example,2026-10-06,Dishwash Liquid 750ml,12
+sales@quettawholesale.example,2026-11-07,Shampoo 400ml,5000
+purchase@hydsuperstore.example,2026-10-08,Shampoo 400ml,2
+sales@quettawholesale.example,2026-10-09,Hand Soap x6,3
+accounts@fsdcashcarry.example,2026-10-10,Chickpeas 1kg,4
+ayesha@ayeshastore.example,2026-10-11,Basmati Rice 5kg,5
+buying@lahoremart.example,2026-10-12,Laundry Powder 2kg,6
+info@peshawartraders.example,2026-10-13,Cooking Oil 5L,7
+orders@gwadarfresh.example,2026-10-14,Black Tea 950g,8
+orders@karachifoods.example,2026-10-15,Mango Juice 1L x12,9
+owner@multankiryana.example,2026-10-16,Dishwash Liquid 750ml,10
+purchase@hydsuperstore.example,2026-10-17,Bottled Water 1.5L x6,11
+sales@quettawholesale.example,2026-10-18,Shampoo 400ml,12
+accounts@fsdcashcarry.example,2026-10-19,Hand Soap x6,1
+ayesha@ayeshastore.example,2026-10-20,Chickpeas 1kg,2
+purchase@hydsuperstore.example,2026-11-08,Hand Soap x6
+info@peshawartraders.example,2026-10-22,Laundry Powder 2kg,4
+orders@gwadarfresh.example,2026-10-23,Cooking Oil 5L,5
+orders@karachifoods.example,2026-10-24,Black Tea 950g,6
+owner@multankiryana.example,2026-10-25,Mango Juice 1L x12,7
+purchase@hydsuperstore.example,2026-10-26,Dishwash Liquid 750ml,8
+sales@quettawholesale.example,2026-10-27,Bottled Water 1.5L x6,9
+accounts@fsdcashcarry.example,2026-10-28,Shampoo 400ml,10
+ayesha@ayeshastore.example,2026-10-29,Hand Soap x6,11
+buying@lahoremart.example,2026-10-30,Chickpeas 1kg,12
+info@peshawartraders.example,2026-10-31,Basmati Rice 5kg,1

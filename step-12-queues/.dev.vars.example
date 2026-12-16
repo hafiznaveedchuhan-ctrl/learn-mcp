@@ -1,0 +1,13 @@
+# Copy this file to .dev.vars for local development (never commit .dev.vars).
+# Generate your own secret in a terminal with `npx auth secret` and paste it below.
+
+# Signs cookies and Better Auth's signed OAuth query; encrypts signing keys.
+# Use a DIFFERENT value for the deployed Worker (`npx cf workers secrets update BETTER_AUTH_SECRET`).
+BETTER_AUTH_SECRET=replace-with-output-of-npx-auth-secret
+
+# No BETTER_AUTH_URL here: under cf, .dev.vars feeds only secrets. Local dev gets
+# http://localhost:8787 from cloudflare.config.ts (development mode).
+
+# Neon Postgres: since step 08 there is NO DATABASE_URL here or as a secret. The Worker
+# reaches Neon only through the HYPERDRIVE binding; for local dev its
+# connection string goes in .env.local (see .env.example).
