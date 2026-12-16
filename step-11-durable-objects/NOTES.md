@@ -33,7 +33,7 @@ https://learn-mcp-step-11.hafiznaveedchuhan.workers.dev/mcp
 
 ## Client support (live)
 - **ChatGPT** (Rosa, shared tier): draft built over several messages, an order submitted (SO-2026-0101), rate limit hit: 20 calls succeeded, 5 rejected with a retry time. See `chatgpt.png`.
-- **Claude** (Ben, enterprise tier): connected, playbook updated (500,000 PKR target), draft started. See `claude.png`. Multi-message draft, submit and rate-limit screenshots for Claude: pending.
+- **Claude** (Ben, enterprise tier): connected, playbook updated (500,000 PKR target), draft started with `add_to_draft`. See `claude.png`. The multi-message draft, submit and rate limit are shown in ChatGPT only (`chatgpt.png`); there is no Claude screenshot of them.
 
 ## Honest notes and gaps
 - No tool sets a draft's customer on its own. The customer is set only with `add_to_draft`, so in ChatGPT the draft had to be cleared and rebuilt to attach Lahore Mart.
