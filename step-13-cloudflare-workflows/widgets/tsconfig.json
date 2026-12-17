@@ -1,0 +1,23 @@
+{
+  // Step 09, Phase B: the WIDGETS' own TypeScript project. Widgets run in the
+  // host's sandboxed iframe (a browser), so they get DOM types here. The
+  // Worker's tsconfig (../tsconfig.json) never includes widgets/, so the
+  // Worker stays Workers-only: no DOM types leak into server code.
+  "compilerOptions": {
+    "target": "ES2024",
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    // build.ts and vite.config.ts run in Node, so they need Node's types.
+    "types": ["node"],
+    "strict": true,
+    "noEmit": true,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "noUncheckedIndexedAccess": true,
+    // build.ts runs directly in Node (type stripping), like ../scripts/*.ts.
+    "allowImportingTsExtensions": true
+  },
+  "include": ["src/**/*", "vite.config.ts", "build.ts"]
+}
