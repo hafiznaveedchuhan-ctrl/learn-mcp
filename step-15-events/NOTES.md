@@ -97,8 +97,8 @@ Who used which client (checked in D1 afterwards): **ChatGPT** was signed in as *
   - Screenshots: `chatgpt.png` (the event received), `chatgpt-1-confirm-card.png`, `chatgpt-2-allow.png`, `chatgpt-3-order-created.png`, `chatgpt-4-event-received.png`.
 - **Claude** (Rosa, Karachi Traders):
   - `create_order` made **SO-2026-0101** (3,700). Then `update_company_settings` set `sales_threshold` to 5,000 and a second order **SO-2026-0102** (3,700) took December to 7,400.
-  - Claude itself named `sales.threshold_reached` but said it hadn't checked whether it fired. It did: the outbox check below shows it, once, with total 7,400. I did not ask Claude to call `list_recent_events` afterwards, so the Claude screenshots show the orders and the threshold being set, not the event list. The event list in a client is shown by ChatGPT (`chatgpt.png`), and Claude's support status is recorded above (no Events support on the client matrix), which is the exception the checklist allows.
-  - Screenshots: `claude.png` (threshold set, the order that crossed it, Claude naming the event), `claude-1-order-created.png`, `claude-2-threshold-and-order.png`.
+  - Claude itself named `sales.threshold_reached` but first said it hadn't checked whether it fired. I then asked it to call `list_recent_events`, and it showed **all three events**, newest first: `sales.threshold_reached` (December sales 7,400 PKR against the 5,000 threshold, 10:38 UTC), `order.created` SO-2026-0102 (10:38 UTC) and `order.created` SO-2026-0101 (10:34 UTC), and said the threshold fired on the second order. This matches the outbox exactly.
+  - Screenshots: `claude.png` (the three events received), `claude-1-order-created.png`, `claude-2-threshold-and-order.png`, `claude-3-events-received.png`.
 - **Checked afterwards in Neon** (as the owner, read-only):
   - Lahore Supplies (`stockroom_enterprise`): one `order.created` (SO-2026-0101), published.
   - Karachi Traders (`neondb`): `order.created` for SO-2026-0101 and SO-2026-0102, then **one** `sales.threshold_reached` (dedupe key `2026-12`, total 7,400), all published by the queue consumer.
