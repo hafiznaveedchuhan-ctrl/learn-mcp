@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "companies": {
+    "karachi": { "orgId": "eval-karachi-traders", "tier": "shared", "folder": "karachi-traders" },
+    "lahore": { "orgId": "eval-lahore-supplies", "tier": "enterprise", "folder": "lahore-supplies" }
+  },
+  "questions": [
+    { "id": "K1", "company": "karachi", "question": "How many days does a customer get to pay an invoice?", "expect": { "document": "credit-terms", "line": 1 } },
+    { "id": "K2", "company": "karachi", "question": "Can I give a brand-new customer a discount on their first order?", "expect": { "document": "discounts", "line": 3 } },
+    { "id": "K3", "company": "karachi", "question": "A customer wants their money back in cash. Is that allowed?", "expect": { "document": "returns", "line": 4 } },
+    { "id": "K4", "company": "karachi", "question": "What's the biggest discount I can give without asking anyone?", "expect": { "document": "discounts", "line": 1 } },
+    { "id": "K5", "company": "karachi", "question": "Can a shop send back bottled water after it was delivered?", "expect": { "document": "returns", "line": 5 } },
+    { "id": "K6", "company": "karachi", "question": "Do we deliver on Sundays?", "expect": "abstain" },
+    { "id": "L1", "company": "lahore", "question": "How many days does a customer get to pay an invoice?", "expect": { "document": "credit-terms", "line": 1 } },
+    { "id": "L2", "company": "lahore", "question": "Can I give a brand-new customer a discount on their first order?", "expect": { "document": "discounts", "line": 3 } },
+    { "id": "L3", "company": "lahore", "question": "How do refunds get paid to the customer?", "expect": { "document": "returns", "line": 4 } },
+    { "id": "L4", "company": "lahore", "question": "What's the biggest discount I can give without asking anyone?", "expect": { "document": "discounts", "line": 1 } },
+    { "id": "L5", "company": "lahore", "question": "What happens to an invoice that is two months overdue?", "expect": { "document": "credit-terms", "line": 5 } },
+    { "id": "L6", "company": "lahore", "question": "Do we deliver on Sundays?", "expect": "abstain" }
+  ]
+}
