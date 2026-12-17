@@ -1,0 +1,59 @@
+# Step 17: the full test suite (Vitest in the Workers runtime), the type check
+# and the architecture check (step-17-testing-and-observability/ARCHITECTURE.md)
+# on every change to step 17.
+#
+# The tests need ONE secret: STEP17_TEST_DATABASE_URL, the owner's connection
+# string for database stockroom_test on Neon branch step-17-ci (never a live
+# branch). The suite wipes and migrates that database, and gives the connector
+# role a fresh random password, on every run (test/global-setup.ts), so no
+# other password is stored. The secret is written to the git-ignored .env.test
+# and never printed.
+name: step-17 tests and architecture check
+
+on:
+  push:
+    paths:
+      - "step-17-testing-and-observability/**"
+      - ".github/workflows/step-17-tests.yml"
+  pull_request:
+    paths:
+      - "step-17-testing-and-observability/**"
+      - ".github/workflows/step-17-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Every run wipes the same test database, so two runs must never overlap.
+concurrency:
+  group: step-17-test-database
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    # The suite takes about 40 minutes from a home connection; CI is usually faster.
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: step-17-testing-and-observability
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-17-testing-and-observability/package-lock.json
+      - run: npm ci
+      # Fails before anything else if the boundaries in ARCHITECTURE.md are crossed.
+      - run: npm run check:architecture
+      # Builds the widgets, generates the Worker's types (cf workers types), then tsc.
+      - run: npm run typecheck
+      - name: Write .env.test from the secret (never echoed)
+        env:
+          TEST_DATABASE_URL: ${{ secrets.STEP17_TEST_DATABASE_URL }}
+        run: |
+          if [ -z "$TEST_DATABASE_URL" ]; then echo "Secret STEP17_TEST_DATABASE_URL is not set"; exit 1; fi
+          umask 077
+          printf 'TEST_DATABASE_URL=%s\n' "$TEST_DATABASE_URL" > .env.test
+      - run: npm test
