@@ -2,17 +2,17 @@
 
 How to fill this in: see [README.md](README.md#how-to-do-the-manual-pass). One new chat per prompt. Args ok: the arguments include the case's `expected_args` in `cases.json`. A tool in the case's `accept` list counts as a pass. Widget: `-` when none is expected.
 
-- Client and version: 
-- Date of first pass: 
+- Client and version: claude.ai, signed in as **ben** (admin of ben's company, enterprise tier)
+- Date of first pass: 2026-12-17
 - Date of final pass: 
 - Server: https://learn-mcp-step-17.hafiznaveedchuhan.workers.dev/mcp
 
 | # | Who | Prompt | Expected tool | Expected widget | First: tool called | First: args ok | First: widget shown | First: result | Final: tool called | Final: args ok | Final: widget shown | Final: result | Note |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 1 | staff | Show me our latest orders. | `list_orders` | orders-table |  |  |  |  |  |  |  |  |  |
-| 2 | staff | What has Ayesha General Store ordered from us recently? | `list_orders` | orders-table |  |  |  |  |  |  |  |  |  |
-| 3 | staff | Which orders included Basmati Rice 5kg? | `list_orders` | orders-table |  |  |  |  |  |  |  |  |  |
-| 4 | manager | How did sales go month by month? | `get_sales_summary` | sales-chart |  |  |  |  |  |  |  |  |  |
+| 1 | staff | Show me our latest orders. | `list_orders` | orders-table | `list_orders` | yes | orders-table | Pass |  |  |  |  | claude1.png, claude2.png |
+| 2 | staff | What has Ayesha General Store ordered from us recently? | `list_orders` | orders-table | `list_orders` | yes (customer) | orders-table | Pass |  |  |  |  | claude3.png, claude4.png; same chat as 3 and 4 |
+| 3 | staff | Which orders included Basmati Rice 5kg? | `list_orders` | orders-table | `list_orders` | yes (product) | orders-table | Pass |  |  |  |  | claude4.png to claude7.png; 21 orders matched |
+| 4 | manager | How did sales go month by month? | `get_sales_summary` | sales-chart | `get_sales_summary` | yes (by month) | sales-chart | Pass |  |  |  |  | claude8.png, claude9.png; the first call failed, Claude retried on its own and the chart showed |
 | 5 | manager | Which products bring in the most revenue? Show me a chart. | `get_sales_summary` | sales-chart |  |  |  |  |  |  |  |  |  |
 | 6 | manager | Who are our best customers by sales? | `get_sales_summary` | sales-chart |  |  |  |  |  |  |  |  |  |
 | 7 | manager | What is our average order value? | `answer_business_question` | - |  |  |  |  |  |  |  |  |  |

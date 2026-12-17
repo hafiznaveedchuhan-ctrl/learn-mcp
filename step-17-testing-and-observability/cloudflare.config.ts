@@ -32,7 +32,7 @@ export default defineConfig(({ mode }) => ({
     // server binary is 2026-12-04"). cf dev, build and deploy run workerd
     // 1.20261208.1, which accepts dates up to 2026-12-22; the test runtime is
     // the only limit.
-    // No nodejs_compat flag: Node.js compatibility is on by default for dates
+    // No Node.js compatibility flag is set: it is on by default for dates
     // from 2026-08-04.
     compatibilityDate: "2026-12-04",
     // Step 17 (OBSERVABILITY.md): Workers Logs (every console line, plus one

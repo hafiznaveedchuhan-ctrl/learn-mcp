@@ -41,5 +41,5 @@ const d1Id = /AUTH_DB:\s*bindings\.d1\(\{[^}]*\bid:\s*"([^"]+)"/.exec(configText
 const where = flag === "--remote" ? "" : " --local";
 const sql = `UPDATE tenant SET tier = '${tier}', databaseBinding = '${binding}' WHERE organizationId = '${orgId}'; SELECT organizationId, tier, databaseBinding FROM tenant WHERE organizationId = '${orgId}';`;
 console.log(`Moves company ${orgId} to tier ${tier} (binding ${binding}, database ${TENANT_DATABASES[binding].database}).`);
-console.log("Run this from step-17-security-hardening (it changes no data rows, only the routing):\n");
+console.log("Run this from step-17-testing-and-observability (it changes no data rows, only the routing):\n");
 console.log(`npx cf d1 query ${d1Id}${where} --sql "${sql}"`);
