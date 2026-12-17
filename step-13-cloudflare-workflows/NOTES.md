@@ -4,7 +4,7 @@ https://learn-mcp-step-13.hafiznaveedchuhan.workers.dev/mcp
 
 Live server: https://learn-mcp-step-13.hafiznaveedchuhan.workers.dev/mcp
 Route: On my own
-Hours: in class 0 · at home 10 · total 10   (2026-12-16 to 2026-12-17)
+Hours: in class 0 · at home 9:40 · total 9:40   (2026-12-16 to 2026-12-17, finished 9:40 AM PKT)
 
 ## What I built and how to run it
 
@@ -109,10 +109,30 @@ Both demo companies have the same seeded data (100 orders from 2025-12 to 2026-1
 
 ## Practice
 
-Practice:
+Practice: 1 C, 2 B, 3 A, 4 D, 5 B, 6 B, 7 A, 8 C, 9 D, 10 C, 11 C, 12 A, 13 D, 14 B, 15 D   (15/15 against the key)
+
+| # | Question (short) | Answer |
+|---|---|---|
+| 1 | Redeploy between two steps: what happens on resume? | **C**: the finished step isn't rerun; its saved result is used |
+| 2 | An email sent outside `step.do` arrives several times | **B**: code outside steps reruns on replay; put the send in a named step |
+| 3 | `start_sales_report` times out waiting for the run | **A**: start the instance, return the run ID at once, check with a status tool |
+| 4 | Publish must wait two days for approval | **D**: `step.waitForEvent`, sent by `approve_report` |
+| 5 | A retried write left two partial copies | **B**: make the step idempotent (keyed by the run ID) |
+| 6 | Another company's guessed run ID returns the report | **B**: check the run's tenant matches the caller's company |
+| 7 | The same 8-line copy prompt is typed every step | **A**: a command or skill in `.claude/` that takes the step number |
+| 8 | Agree on the approach before any file changes | **C**: Plan mode, review the plan, then switch to an editing mode |
+| 9 | The status tool returns all raw saved state | **D**: status, current step, and the finished report when done |
+| 10 | A run fails at step 3 after its retries | **C**: the failed step, a plain reason and what to do next |
+| 11 | Retry an outside API in an hour, nothing else to do | **C**: `step.sleep` for an hour (no CPU while paused) |
+| 12 | The approver was removed before publish | **A**: re-check membership and role just before publishing; stop if gone |
+| 13 | How `approve_report` resumes a waiting run | **D**: check the caller may approve, then send that run the event |
+| 14 | Steps named with `Date.now()` rerun after a restart | **B**: results are matched by step name; a changing name never matches |
+| 15 | A step returns 60 MB of raw rows | **D**: write the rows to Neon and return a small reference |
+
+In my own server, 1, 2, 5, 12, 14 and 15 are exactly why the steps have fixed names, pure code between steps, guarded UPDATEs, a re-check before publish, and tiny page sums instead of rows.
 
 ## Reflection
 
-- **What I learned:** _(draft, edit in your words)_ A Workflow is not a long function. It is a list of saved steps that can be replayed at any time, so code between steps must be pure, and every step must be safe to run twice. The pause in `waitForEvent` costs nothing, but the world changes while it sleeps, so rights must be re-checked when the run wakes, not when it started.
-- **What was hard, and how I got past it:** _(draft)_ Testing "the approver is demoted between approving and publishing" needs the demotion to land in a tiny window. Making the `check authority` step fail once, with its normal 10-second retry delay, gave a fixed window, so the test is deterministic rather than racy. In the live demo, ChatGPT's screenshot stopped at the permission prompt, so I checked Neon to prove the report was really published.
-- **What I will learn next on my own:** _(draft)_ MCP Tasks (step 14): exposing this same Workflow as a long-running task the client can track, instead of the model polling `get_report_status`.
+- **What I learned:** A Workflow is not a long function. It is a list of saved steps that can be replayed at any time, so code between steps must be pure, and every step must be safe to run twice. The pause in `waitForEvent` costs nothing, but the world changes while it sleeps, so rights must be re-checked when the run wakes, not when it started.
+- **What was hard, and how I got past it:** Testing "the approver is demoted between approving and publishing" needs the demotion to land in a tiny window. Making the `check authority` step fail once, with its normal 10-second retry delay, gave a fixed window, so the test is deterministic rather than racy. In the live demo, ChatGPT's screenshot stopped at the permission prompt, so I checked Neon to prove the report was really published.
+- **What I will learn next on my own:** MCP Tasks (step 14): exposing this same Workflow as a long-running task the client can track, instead of the model polling `get_report_status`.
