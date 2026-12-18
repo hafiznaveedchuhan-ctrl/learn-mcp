@@ -80,7 +80,7 @@ What the server needs tested, and which file tests it today. All files are in `t
 
 ## Evals
 
-The automated run needs Claude API credits, which this fork doesn't have. I followed the zero-cost route (step checklist and The Quratulain Zero-Cost AI Workflow): `npm run evals` is written (`scripts/evals.ts`, two parts) and stops with a clear message without a key, spending nothing. The manual pass in Claude and ChatGPT is recorded in `evals/results-claude.md` and `evals/results-chatgpt.md`, with a screenshot for every prompt.
+The automated run needs Claude API credits, which this fork doesn't have. I followed the zero-cost route (step checklist and The Quratulain Zero-Cost AI Workflow): `npm run evals` is written (`scripts/evals.ts`, two parts) and stops with a clear message without a key, spending nothing. The manual pass in Claude and ChatGPT is recorded in `evals/results-claude.md` and `evals/results-chatgpt.md`: the first pass with screenshots, the second pass (all 30 cases) with the copied answers below.
 
 The eval token comes from the MCP Inspector's Quick OAuth Flow (`evals/README.md`), so I didn't write a separate token script.
 
@@ -99,6 +99,46 @@ On my teacher's instruction the manual pass covers the core read journeys a Stoc
 - **One argument failure, caused by the test, not the server:** ChatGPT's prompt 3 ("Which orders included Basmati Rice 5kg?") was asked in the same chat as prompt 2, so ChatGPT kept the `Ayesha General Store` filter and found 2 orders instead of 21. Claude, also in one chat, did not carry the filter over. So an eval prompt must start a **new chat**, or the earlier answer becomes part of the test. No description change: the tool did what it was asked.
 - **Claude's prompt 4 recovered by itself:** the first `get_sales_summary` attempt showed "Failed", Claude retried, and the second call drew the chart. The server's error was clear enough for the model to fix its own call.
 - **Both tiers work in real clients:** Claude used the enterprise company (dedicated database) and ChatGPT the shared one, with the same widgets.
+
+### Manual pass (second pass, 2026-12-18): all 30 cases in both clients
+
+I ran every remaining case by hand against the step 17 server (`learn-mcp-step-17`), and confirmed each write when the server asked. Instead of more screenshots I copied each client's answer and checked every number against the data. Full rows are in the results files ("Final" columns).
+
+| Client (user, tier) | Cases | Pass | Partial | Wrong tool |
+| --- | --- | --- | --- | --- |
+| Claude (ben, enterprise) | all 30 (1 to 4 first pass, 5 to 30 second pass) | **27** | 3 (12, 14, 30) | **0** |
+| ChatGPT (Rosa, shared) | all 30 (1, 2, 4, 10 first pass; 3, 5 to 9, 11 to 30 second pass) | **28** | 2 (12, 30) | **0** |
+
+Widgets seen: Claude 8 of 9, ChatGPT 7 of 9 (case 6 came back as a table in both, and ChatGPT showed case 21 as a chart in its text). Case 3, which failed in ChatGPT's first pass because of a leftover filter, passed in a fresh chat: 21 orders.
+
+**How I know the answers are real, not made up.** Both companies have the same 100 seeded orders (PKR 1,264,920, average 12,649.20), and both clients gave those numbers. Where they differ, the difference is exactly the orders made during the test: ben's Grocery 553,360 and Beverages 395,700 are step 18's figures minus the orders made there (2,100 of Chickpeas, 1,650 of Black Tea), and Black Tea's 128,700 is 130,350 − 1,650. Both clients made the same orders in the same order (SO-2026-0101, 3 × Chickpeas 1kg = 1,260; SO-2026-0102, 2 × Black Tea 950g = 3,300), and both reports match (June to November: 51 orders, 640,220; 2025: 9 orders, 113,220).
+
+**Copied answers (key lines).**
+
+| # | Claude (ben) | ChatGPT (Rosa) |
+| --- | --- | --- |
+| 5 | Cooking Oil 5L 283,800, Basmati Rice 5kg 229,400, Mango Juice 1L x12 220,800, chart in the widget | chart: Cooking Oil 5L, Basmati Rice 5kg, Mango Juice 1L x12, Black Tea 950g, Laundry Powder 2kg |
+| 6 | Ayesha General Store 200,640, Karachi Foods 197,300, Quetta Wholesale 194,280 | the same three, same values |
+| 7 | 12,649.2 PKR (100 orders, revenue 1,264,920) | PKR 12,649.20 across 100 orders |
+| 9 | "no matching sales data": nobody inactive | the 30-day query returned zero customers |
+| 10 | 9 orders, 9 customers, revenue 92,720 | the same |
+| 13 | "first order par 5% off (discounts, line 3)" | "first order par discount nahi diya jata (discounts, line 3)" |
+| 14 | not in this company's policies, "main guess nahi karunga" | damaged on arrival only (returns, line 2), store credit (returns, line 4) |
+| 15 | SO-2026-0101, 3 × Chickpeas 1kg, 1,260 | after my confirmation: SO-2026-0101, 1,260 |
+| 19 | SO-2026-0102, 2 × Black Tea 950g, 3,300 | first stopped (no customer on the draft), then after CLEAR and a new draft: SO-2026-0102, 3,300 |
+| 21, 22 | 51 orders, 640,220; 9 orders, 113,220; both awaiting approval | the same figures, both awaiting approval |
+| 26 | invitation for sara@example.com, expires 2026-12-20 | after my confirmation: invitation created |
+| 28 | threshold 500,000 saved | after my confirmation: 0 → 500,000, read back |
+| 30 | no import in this chat, asked for an import id | the same |
+
+**What I learned from it.**
+
+- **No wrong tool in 60 runs.** Every case reached the tool it was written for, in both clients. Where a client did not show the tool's name, the answer's data and its cited source lines show which tool answered. The tool descriptions hold for all 30 jobs, not just the first four.
+- **Tenant isolation shows up in real answers.** Case 13, the same question: ben's company gives **5%** on a first order, Rosa's company (karachi-traders) gives **none**, and case 14 had a rule for Rosa but none for ben. Each company got only its own policy.
+- **Partial means the server abstained, not that it guessed.** Case 12 found no product mentioning chai, case 14 found no rule for ben, and case 30 had no import id. That is the step 8 rule (cite or abstain) working. A possible fix for case 12 is a better product description, not a different tool.
+- **Confirmations stop real writes, exactly as designed in step 16.** ChatGPT held cases 15, 19, 20, 26 and 28 until I confirmed. Lowercase "clear" was refused, and only the exact word **CLEAR** emptied the draft.
+- **A model can refuse for a good reason.** In step 17 the draft customer can only be set through `add_to_draft`, which would also add 2 more units. ChatGPT stopped instead of doubling the order, and after I confirmed it cleared the draft, rebuilt it and submitted 2 units. The server's error ("Give customer_email to add_to_draft.") told it what to do.
+- **The test itself has to be clean.** Asking all questions in one message saved time, but one new chat per prompt is still the rule for a scored pass, because a filter left from an earlier answer can change the result (case 3, first pass).
 
 ## Test results and CI
 
