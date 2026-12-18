@@ -191,6 +191,8 @@ No description changed in step 17: in the prompts run, every tool choice was rig
 
 ## Screenshots
 
+`claude.png` and `chatgpt.png` are cropped: the client's left sidebar, with my other chats and projects, is cut out; the tool, widget and answer are unchanged.
+
 - `claude.png`: Claude's `get_sales_summary` with the sales-chart widget (eval prompt 4). `claude1.png` to `claude9.png` show prompts 1 to 4.
 - `chatgpt.png`: ChatGPT's `get_sales_summary` with the same widget. `gpt1.png` to `gpt11.png` show prompts 1, 2, 3, 4 and 10.
 - `ci.png`: the passing CI run on GitHub Actions (run 50128436699, `test` job green, 6m 8s).

@@ -196,6 +196,8 @@ No Claude API credits on this fork, so the automated eval gate is written and wi
 
 ## Screenshots
 
+`claude.png` and `chatgpt.png` are cropped: the client's left sidebar, with my other chats and projects, is cut out; the tool, widget and answer are unchanged.
+
 - `claude.png`: claude.ai (ben, enterprise) on production, prompt 1, the orders-table widget (same as `claude1.png`).
 - `chatgpt.png`: ChatGPT (Rosa, shared) on production, the order created and the order form (same as `gpt13.png`).
 - `claude1.png` to `claude16.png`, `cladue3.pnt.png`, `CLAUDE A.PNG` to `CLAUDE H.PNG`, `CLADUE I.PNG`: every claude.ai row of TEST-PLAN.md.
