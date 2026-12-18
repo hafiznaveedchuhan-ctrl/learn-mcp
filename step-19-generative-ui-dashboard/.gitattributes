@@ -1,0 +1,4 @@
+# Migrations are checksummed (scripts/migrations.ts), so always check them out
+# with LF line endings, even on Windows. The runner also ignores CRLF, as a
+# second guard.
+*.sql text eol=lf

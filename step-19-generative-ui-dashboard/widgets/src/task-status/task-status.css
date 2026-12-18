@@ -1,0 +1,51 @@
+/* Step 14: the task status card. Colours come from base.css (host variables). */
+h1 {
+  font-size: 15px;
+  margin: 0 0 6px;
+}
+
+p {
+  margin: 4px 0;
+}
+
+progress {
+  width: 60%;
+  vertical-align: middle;
+}
+
+.totals {
+  font-weight: 600;
+  margin-top: 10px;
+}
+
+/* Months on the left, top products and customers on the right; one column when narrow. */
+.grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-bottom: 8px;
+}
+
+caption {
+  text-align: left;
+  font-weight: 600;
+  padding-bottom: 4px;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 3px 6px;
+  border-bottom: 1px solid var(--line);
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

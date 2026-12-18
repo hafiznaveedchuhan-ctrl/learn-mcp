@@ -1,0 +1,29 @@
+/* Step 09, Phase C: the orders table. Colours come from base.css (host variables). */
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+caption {
+  text-align: left;
+  font-weight: 600;
+  padding-bottom: 6px;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+th {
+  font-weight: 600;
+}
+
+/* Numbers line up on the right, so totals are easy to compare. */
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

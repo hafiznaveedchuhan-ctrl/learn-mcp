@@ -1,0 +1,60 @@
+# Step 19: the full test suite (Vitest in the Workers runtime), the type check
+# and the architecture check (step-19-generative-ui-dashboard/ARCHITECTURE.md)
+# on every change to step 19. Tests only: step 19 is deployed by hand,
+# after the learner approves, to its one Worker (learn-mcp-step-19).
+#
+# The tests need ONE secret: STEP19_TEST_DATABASE_URL, the owner's connection
+# string for database stockroom_test on Neon branch step-19-ci (never a live
+# branch). The suite wipes and migrates that database, and gives the connector
+# role a fresh random password, on every run (test/global-setup.ts), so no
+# other password is stored. The secret is written to the git-ignored .env.test
+# and never printed.
+name: step-19 tests and architecture check
+
+on:
+  push:
+    paths:
+      - "step-19-generative-ui-dashboard/**"
+      - ".github/workflows/step-19-tests.yml"
+  pull_request:
+    paths:
+      - "step-19-generative-ui-dashboard/**"
+      - ".github/workflows/step-19-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Every run wipes the same test database, so two runs must never overlap.
+concurrency:
+  group: step-19-test-database
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    # The suite takes about 40 minutes from a home connection; CI is usually faster.
+    timeout-minutes: 90
+    defaults:
+      run:
+        working-directory: step-19-generative-ui-dashboard
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-19-generative-ui-dashboard/package-lock.json
+      - run: npm ci
+      # Fails before anything else if the boundaries in ARCHITECTURE.md are crossed.
+      - run: npm run check:architecture
+      # Builds the widgets, generates the Worker's types (cf workers types), then tsc.
+      - run: npm run typecheck
+      - name: Write .env.test from the secret (never echoed)
+        env:
+          TEST_DATABASE_URL: ${{ secrets.STEP19_TEST_DATABASE_URL }}
+        run: |
+          if [ -z "$TEST_DATABASE_URL" ]; then echo "Secret STEP19_TEST_DATABASE_URL is not set"; exit 1; fi
+          umask 077
+          printf 'TEST_DATABASE_URL=%s\n' "$TEST_DATABASE_URL" > .env.test
+      - run: npm test
