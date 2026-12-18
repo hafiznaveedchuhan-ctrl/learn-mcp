@@ -2,7 +2,7 @@ https://mcp.ibrahimtoppicks.com/mcp
 
 # Step 18 notes: Deploy and Test
 
-Live server (production): https://mcp.ibrahimtoppicks.com/mcp (Worker `learn-mcp-step-18`, release **v1.18.0**, version `562bf38f-9c46-458c-9f04-dc507f6810be`)
+Live server (production): https://mcp.ibrahimtoppicks.com/mcp (Worker `learn-mcp-step-18`, release **v1.18.0**, deployed by CI after my approval: version `25d1b96e-e19d-4251-81be-06584aa7ae6f`, 2026-12-18 18:05 UTC)
 Staging: https://mcp-staging.ibrahimtoppicks.com/mcp (Worker `learn-mcp-step-18-staging`, v1.18.0, version `c9cb1cd7-42b4-4c2f-b6be-27c7a547473a`)
 Route: On my own
 Hours: in class 0 · at home about 10 · total about 10 (almost one full day)
@@ -74,7 +74,14 @@ Local development uses branch `step-18-dev`; tests and CI use `step-18-ci`, whic
 
 GitHub secrets (names only): `CLOUDFLARE_API_TOKEN` (token `learn-mcp-step-18-ci`, expires 2027-03-18), `CLOUDFLARE_ACCOUNT_ID`, `STEP18_TEST_DATABASE_URL`. Environments `staging` and `production` (branch `main` only).
 
-The first pipeline run happens on the push of this commit: it deploys staging and then waits for my approval on production.
+**The pipeline in action (2026-12-18):**
+
+| Run | Trigger | test | deploy-staging | staging-gate | deploy-production |
+| --- | --- | --- | --- | --- | --- |
+| [50351609358](https://github.com/hafiznaveedchuhan-ctrl/learn-mcp/actions/runs/50351609358) | push of `d73d8b7` to `main` | ✅ full suite on `step-18-ci` | ✅ | ❌ **blocked**: smoke passed, then "No ANTHROPIC_API_KEY: the automated eval gate can't run. RELEASE BLOCKED." | skipped |
+| [50352921761](https://github.com/hafiznaveedchuhan-ctrl/learn-mcp/actions/runs/50352921761) | manual run with `skip_eval_reason` (zero-cost route: the manual pass of 30 cases is the gate) | ✅ | ✅ | ✅ smoke passed, reason printed in the log | ✅ after **my approval** on the `production` environment: version `25d1b96e`, smoke test of production **7 of 7** (`stockroom-version -> 1.18.0`) |
+
+The first run shows the gate refusing to pass silently; the second shows the whole path: tests, staging, gate, a person's approval, production, and a smoke test of what went live.
 
 ## Tenant isolation
 
