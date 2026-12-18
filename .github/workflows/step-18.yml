@@ -1,0 +1,162 @@
+# Step 18: CI/CD for the Stockroom server (step-18-deploy-and-test/RELEASE.md).
+#
+#   test               every push and pull request: architecture check, typecheck,
+#                      the full suite (cross-tenant included) on Neon branch step-18-ci,
+#                      and a dry-run deploy of BOTH modes
+#   deploy-staging     push to main (or a manual run): cf build --mode staging ONCE,
+#                      then cf deploy --prebuilt of that exact build
+#   staging-gate       the live smoke test of staging (scripts/smoke.ts) and the
+#                      automated eval against staging (scripts/evals.ts --min-pass 0.9).
+#                      With no ANTHROPIC_API_KEY the eval gate FAILS (it never passes
+#                      silently), unless a manual run gives skip_eval_reason: then the
+#                      manual pass in evals/results-*.md is the gate and the reason is
+#                      printed in the log (the zero-cost route, NOTES.md)
+#   deploy-production  after the gate, behind the GitHub environment "production"
+#                      (a required reviewer approves): cf build --mode production ONCE,
+#                      cf deploy --prebuilt, then the smoke test of production
+#
+# Secrets (set by the learner with `gh secret set`, never in a file here):
+#   STEP18_TEST_DATABASE_URL   owner string of stockroom_test on branch step-18-ci (tests wipe it)
+#   CLOUDFLARE_API_TOKEN       a token scoped to this account (Workers, D1, KV, Queues,
+#                              Hyperdrive read, Workflows, Workers Routes / Custom Domains)
+#   CLOUDFLARE_ACCOUNT_ID
+#   ANTHROPIC_API_KEY, EVAL_ACCESS_TOKEN   optional: the automated eval gate
+# Database migrations are NOT run here: they run by hand with the owner's string
+# (RELEASE.md), so no owner string of a live branch is ever stored in CI.
+name: step-18 CI/CD
+
+on:
+  push:
+    paths:
+      - "step-18-deploy-and-test/**"
+      - ".github/workflows/step-18.yml"
+  pull_request:
+    paths:
+      - "step-18-deploy-and-test/**"
+      - ".github/workflows/step-18.yml"
+  workflow_dispatch:
+    inputs:
+      skip_eval_reason:
+        description: "Only if there is no ANTHROPIC_API_KEY: why the manual pass (evals/results-*.md) is the gate for this release"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+# The suite wipes the same test database, and a release must finish before the
+# next one starts, so runs never overlap.
+concurrency:
+  group: step-18-pipeline
+  cancel-in-progress: false
+
+env:
+  CF_SEND_TELEMETRY: "false"
+
+defaults:
+  run:
+    working-directory: step-18-deploy-and-test
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - run: npm ci
+      - run: npm run check:architecture
+      - run: npm run typecheck
+      - name: Write .env.test from the secret (never echoed)
+        env:
+          TEST_DATABASE_URL: ${{ secrets.STEP18_TEST_DATABASE_URL }}
+        run: |
+          if [ -z "$TEST_DATABASE_URL" ]; then echo "Secret STEP18_TEST_DATABASE_URL is not set"; exit 1; fi
+          umask 077
+          printf 'TEST_DATABASE_URL=%s\n' "$TEST_DATABASE_URL" > .env.test
+      # The whole suite, the cross-tenant suite included (test/tenancy/ and test/leaks.test.ts),
+      # plus test/config.test.ts: staging and production share no name or id.
+      - run: npm test
+      # Both modes must build and pass cf's own checks; no credentials needed.
+      - run: npx cf build --mode staging && npx cf deploy --prebuilt --dry-run
+      - run: npx cf build --mode production && npx cf deploy --prebuilt --dry-run
+
+  deploy-staging:
+    needs: test
+    if: github.ref == 'refs/heads/main' && (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-latest
+    environment:
+      name: staging
+      url: https://mcp-staging.ibrahimtoppicks.com/mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - run: npm ci
+      - run: npm run build:staging
+      - name: Deploy the staging build
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx cf deploy --prebuilt
+
+  staging-gate:
+    needs: deploy-staging
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - run: npm ci
+      - name: Smoke test of staging
+        run: node scripts/smoke.ts --target staging
+      - name: Eval gate against staging (blocks the release below 90%)
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          EVAL_ACCESS_TOKEN: ${{ secrets.EVAL_ACCESS_TOKEN }}
+          SKIP_EVAL_REASON: ${{ github.event.inputs.skip_eval_reason }}
+        run: |
+          if [ -n "$ANTHROPIC_API_KEY" ]; then
+            npm run evals -- --target staging --min-pass 0.9
+          elif [ -n "$SKIP_EVAL_REASON" ]; then
+            echo "::warning::Automated eval gate skipped by ${{ github.actor }}: $SKIP_EVAL_REASON"
+            echo "The manual pass in step-18-deploy-and-test/evals/results-claude.md and results-chatgpt.md is the gate for this release."
+          else
+            echo "::error::No ANTHROPIC_API_KEY: the automated eval gate can't run. RELEASE BLOCKED."
+            echo "Run the workflow by hand with skip_eval_reason once the manual pass is recorded."
+            exit 1
+          fi
+
+  deploy-production:
+    needs: staging-gate
+    runs-on: ubuntu-latest
+    # A required reviewer must approve this job in GitHub before it starts.
+    environment:
+      name: production
+      url: https://mcp.ibrahimtoppicks.com/mcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: step-18-deploy-and-test/package-lock.json
+      - run: npm ci
+      - run: npm run build:production
+      - name: Deploy the production build
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: npx cf deploy --prebuilt
+      - name: Smoke test of production
+        run: node scripts/smoke.ts --target production
