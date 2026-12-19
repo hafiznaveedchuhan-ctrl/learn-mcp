@@ -2,7 +2,8 @@ import { withDb } from "./db";
 import { ORG_CLAIM } from "./auth";
 import { requireIdentity, type CallContext } from "./identity";
 import { withSpan } from "./tracing";
-import { TENANT_DATABASES, toTenantBinding, type TenantBinding } from "./tenant-databases";
+import { SHARED_BINDING, TENANT_DATABASES, toTenantBinding, type TenantBinding } from "./tenant-databases";
+import { QUERIES } from "./queries";
 
 /**
  * THE TENANT MODULE (step 07, README prompt 3; TENANCY.md).
@@ -356,9 +357,18 @@ export async function forTenant<T>(ctx: CallContext, fn: (db: TenantDb) => Promi
   const { orgId, database } = requireIdentity(ctx);
   // Fail closed: a context without a checked database never falls back to the shared one.
   if (toTenantBinding(database) === undefined) throw new Error("No tenant database on this request");
+  return tenantTransaction(orgId, database, fn);
+}
+
+/**
+ * The one transaction shape (BEGIN, set the company, fn, COMMIT or ROLLBACK),
+ * shared by forTenant() and, since step 20, forBillingOrg(). Private: callers
+ * choose the company only through those two.
+ */
+async function tenantTransaction<T>(orgId: string, database: TenantBinding, fn: (db: TenantDb) => Promise<T>): Promise<T> {
   // Step 17: one span per tenant transaction (connect, BEGIN, set_config, the
   // tool's queries, COMMIT), so a trace shows how long the database part took.
-  return withSpan("db.transaction", { "stockroom.org_id": orgId, "db.binding": toTenantBinding(database) }, () => withDb(async (client) => {
+  return withSpan("db.transaction", { "stockroom.org_id": orgId, "db.binding": database }, () => withDb(async (client) => {
     await client.query("BEGIN");
     try {
       await client.query("SELECT set_config('app.tenant_id', $1, true)", [orgId]);
@@ -376,4 +386,44 @@ export async function forTenant<T>(ctx: CallContext, fn: (db: TenantDb) => Promi
       throw error;
     }
   }, database));
+}
+
+// ---------------------------------------------------------------------------
+// 4. Step 20: billing transactions and the webhook's narrow lookup
+// ---------------------------------------------------------------------------
+
+/*
+ * Billing (public.company_plans, checkout_sessions, stripe_events; 0019) lives
+ * in the SHARED database for every company, enterprise ones too: a plan is
+ * Stockroom's own record about the customer. So these always open the shared
+ * binding, through the SAME transaction as forTenant(), with the company set
+ * for row-level security.
+ *
+ *   forBilling(ctx, fn)       a tool: the company from the verified token.
+ *   forBillingOrg(orgId, fn)  the Stripe webhook only: orgId must come from
+ *                             lookupBillingOrg() (the company's own stored
+ *                             record), never from the event's metadata.
+ */
+export async function forBilling<T>(ctx: CallContext, fn: (db: TenantDb) => Promise<T>): Promise<T> {
+  return forBillingOrg(requireIdentity(ctx).orgId, fn);
+}
+
+export async function forBillingOrg<T>(orgId: string, fn: (db: TenantDb) => Promise<T>): Promise<T> {
+  if (orgId.length === 0 || orgId.length > 200) throw new Error("Invalid company id");
+  return tenantTransaction(orgId, SHARED_BINDING, fn);
+}
+
+/**
+ * The webhook's ONE cross-company question, answered by a SECURITY DEFINER
+ * function (0019) that returns only a company id: "which company did the
+ * server record this Checkout session (or subscription) for?". No company is
+ * set and no table is read directly, so row-level security still hides every
+ * row from the connector. Returns undefined when nothing matches.
+ */
+export async function lookupBillingOrg(kind: "session" | "subscription", id: string): Promise<string | undefined> {
+  const sql = kind === "session" ? QUERIES.billingOrgForSession : QUERIES.billingOrgForSubscription;
+  const rows = await withSpan("db.billing_lookup", { "db.binding": SHARED_BINDING }, () =>
+    withDb(async (client) => (await client.query<{ org_id: string | null }>(sql, [id])).rows, SHARED_BINDING),
+  );
+  return rows[0]?.org_id ?? undefined;
 }

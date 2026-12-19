@@ -76,9 +76,12 @@ describe("attempt 4: row-level security, with the WHERE clause removed, as the c
     expect(tables).toContain("public.sales_reports"); // step 13 (0015)
     expect(tables).toEqual(expect.arrayContaining(["public.event_outbox", "public.event_subscribers"])); // step 15 (0017)
     expect(tables).toContain("public.audit_log"); // step 16 (0018)
-    expect(tables.length).toBe(16); // 15 until step 16 (0018), 13 until step 15 (0017), 12 until step 13 (0015), 10 until step 12 (0014)
+    expect(tables.length).toBe(18); // 16 until step 20 (0019), 15 until step 16 (0018), 13 until step 15 (0017), 12 until step 13 (0015), 10 until step 12 (0014)
     expect(await visibleCompanies("HYPERDRIVE", c.karachi.orgId, tables)).toEqual(only(tables, [c.karachi.orgId])); // control too
-    expect(await visibleCompanies("HYPERDRIVE", c.lahore.orgId, tables)).toEqual(only(tables, []));
+    // Step 20: Lahore is an enterprise company, but its billing row lives in the
+    // SHARED database (src/tenant.ts forBilling), so there Lahore sees exactly
+    // its own plan row and nothing else: its own, never another company's.
+    expect(await visibleCompanies("HYPERDRIVE", c.lahore.orgId, tables)).toEqual({ ...only(tables, []), "public.company_plans": [c.lahore.orgId] });
     expect(await visibleCompanies("HYPERDRIVE", null, tables)).toEqual(only(tables, []));
   }, 120_000);
 
@@ -90,7 +93,7 @@ describe("attempt 4: row-level security, with the WHERE clause removed, as the c
     expect(tables).toContain("public.sales_reports"); // step 13 (0015)
     expect(tables).toEqual(expect.arrayContaining(["public.event_outbox", "public.event_subscribers"])); // step 15 (0017)
     expect(tables).toContain("public.audit_log"); // step 16 (0018)
-    expect(tables.length).toBe(16); // 15 until step 16 (0018), 13 until step 15 (0017), 12 until step 13 (0015), 10 until step 12 (0014)
+    expect(tables.length).toBe(18); // 16 until step 20 (0019), 15 until step 16 (0018), 13 until step 15 (0017), 12 until step 13 (0015), 10 until step 12 (0014)
     expect(await visibleCompanies("HYPERDRIVE_ENTERPRISE", c.lahore.orgId, tables)).toEqual(only(tables, [c.lahore.orgId])); // control too
     expect(await visibleCompanies("HYPERDRIVE_ENTERPRISE", c.karachi.orgId, tables)).toEqual(only(tables, []));
     expect(await visibleCompanies("HYPERDRIVE_ENTERPRISE", null, tables)).toEqual(only(tables, []));

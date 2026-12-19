@@ -94,7 +94,7 @@ describe("the scope table", () => {
     expect(listed.status).toBe(200);
     const registered = listed.result!.tools.map((t) => t.name).sort();
     expect(registered).toEqual(Object.keys(TOOL_SCOPES).sort());
-    expect(registered).toHaveLength(31); // step 19: + 3 dashboard tools
+    expect(registered).toHaveLength(33); // step 19: + 3 dashboard tools; step 20: + get_my_plan, upgrade_plan
     // The custom methods the server answers are all in the method table.
     for (const method of ["tasks/get", "tasks/update", "tasks/cancel", "events/list", "events/poll", "events/stream", "events/subscribe", "events/unsubscribe"]) {
       expect(METHOD_SCOPES[method], method).toBeDefined();

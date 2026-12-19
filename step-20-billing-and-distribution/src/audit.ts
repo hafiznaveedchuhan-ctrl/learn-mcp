@@ -27,6 +27,7 @@ import { TOOL_SCOPES, WRITE, ADMIN } from "./scopes";
 import { forTenant, tenantLog } from "./tenant";
 import type { Era } from "./confirm";
 import { currentTraceId, errorTypeOf } from "./tracing";
+import { planGate, refund } from "./plan-gate";
 
 export type Outcome = "ok" | "refused" | "confirmation_requested" | "error";
 
@@ -80,9 +81,24 @@ export function audited<F extends (...args: any[]) => unknown>(tool: string, era
     const started = Date.now();
     let outcome: Outcome = "error";
     let thrown: unknown;
+    // Step 20: the plan check, on every call with a verified identity, BEFORE
+    // the tool runs (src/plan-gate.ts). A refusal is the tool's answer.
+    const identified = Boolean(ctx?.http?.authInfo?.extra?.identity);
+    const toolArgs = args.length > 1 ? (args[0] as Record<string, unknown> | undefined) : undefined;
+    let charge = { charged: 0, month: "" };
     try {
+      if (identified) {
+        const gate = await planGate(ctx, tool, toolArgs);
+        if (!gate.ok) {
+          outcome = "refused";
+          return gate.result;
+        }
+        charge = gate;
+      }
       const result = await callback(...args);
       outcome = outcomeOf(result);
+      // Refused, or only asking for confirmation: no costly work was done.
+      if (outcome === "refused" || outcome === "confirmation_requested") await refund(ctx, charge.charged, charge.month);
       return result;
     } catch (error) {
       thrown = error;

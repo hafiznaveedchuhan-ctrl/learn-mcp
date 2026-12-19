@@ -102,6 +102,7 @@ describe("tools/list", () => {
       "generate_sales_report", // step 14 (writer, starts a Workflow; answers with a task)
       "get_company_settings", // step 07, Phase E
       "get_import_status", // step 12 (read-only)
+      "get_my_plan", // step 20 (read-only, plan and usage)
       "get_report_status", // step 13 (read-only)
       "get_sales_forecast", // step 19 (read-only, the dashboard)
       "get_sales_summary",
@@ -118,9 +119,10 @@ describe("tools/list", () => {
       "submit_draft", // step 11 (writer)
       "update_company_playbook", // step 10, Phase D (admin-only writer)
       "update_company_settings", // step 07, Phase E
+      "upgrade_plan", // step 20 (admin-only, opens Stripe Checkout)
       "view_draft", // step 11 (read-only)
     ]);
-    const writers = ["create_order", "update_company_settings", "invite_member", "remove_member", "add_policy_document", "update_company_playbook", "add_to_draft", "clear_draft", "submit_draft", "bulk_import_orders", "start_sales_report", "approve_report", "generate_sales_report"];
+    const writers = ["create_order", "update_company_settings", "invite_member", "remove_member", "add_policy_document", "update_company_playbook", "add_to_draft", "clear_draft", "submit_draft", "bulk_import_orders", "start_sales_report", "approve_report", "generate_sales_report", "upgrade_plan"];
     const forbidden = ["sql", "query", "orgId", "org_id", "userId", "user_id", "companyId", "organizationId"];
     for (const tool of tools) {
       expect(tool.annotations?.readOnlyHint, tool.name).toBe(!writers.includes(tool.name));

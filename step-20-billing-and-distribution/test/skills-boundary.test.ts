@@ -30,7 +30,7 @@ const describeOf = (name: string) => tools.find((t) => t.name === name)?.descrip
 describe("tools vs. skills (Phase E)", () => {
   it("E-1. no description holds a multi-tool procedure; the monthly review lives only in the skill", () => {
     const names = tools.map((t) => t.name);
-    expect(names.length).toBe(31); // step 19: + 3 dashboard tools; step 11: + 4 draft tools; step 12: + 2 import tools; step 13: + 3 report tools; step 14: + generate_sales_report; step 15: + list_recent_events
+    expect(names.length).toBe(33); // step 20: + get_my_plan, upgrade_plan; step 19: + 3 dashboard tools; step 11: + 4 draft tools; step 12: + 2 import tools; step 13: + 3 report tools; step 14: + generate_sales_report; step 15: + list_recent_events
     for (const tool of tools) {
       const text = tool.description ?? "";
       expect(text.toLowerCase(), `${tool.name} must not describe the monthly review`).not.toMatch(/monthly[- ]sales[- ]review|monthly review/);

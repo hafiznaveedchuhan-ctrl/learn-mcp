@@ -166,6 +166,8 @@ describe("data matrix: the database (as the connector, acting as company A)", ()
     expect(tables.map((t) => t.table)).toEqual([
       "public.audit_log", // step 16 (0018)
       "public.categories",
+      "public.checkout_sessions", // step 20 (0019)
+      "public.company_plans", // step 20 (0019)
       "public.company_playbooks", // step 10, Phase D (0012)
       "public.company_settings", // step 07, Phase E (0008)
       "public.customers",
@@ -213,10 +215,12 @@ describe("data matrix: the database (as the connector, acting as company A)", ()
     });
     expect(leaks).toEqual([]);
     expect(control).toEqual([]);
-    // The control covers the fifteen tables the tools read (thirteen until step 15, twelve until step 13, ten until step 12, nine until step 10 Phase D, seven until step 08 Phase B).
+    // The control covers the seventeen tables the tools read (fifteen until step 20, thirteen until step 15, twelve until step 13, ten until step 12, nine until step 10 Phase D, seven until step 08 Phase B).
     expect(readable()).toEqual([
       "public.audit_log", // step 16 (0018)
       "public.categories",
+      "public.checkout_sessions", // step 20 (0019)
+      "public.company_plans", // step 20 (0019)
       "public.company_playbooks", // step 10, Phase D (0012)
       "public.company_settings",
       "public.customers",
@@ -232,7 +236,7 @@ describe("data matrix: the database (as the connector, acting as company A)", ()
       "public.sales_reports", // step 13 (0015)
       "staging.flat_sales",
     ]);
-    // 18 tables x 4 checks (17 until step 16, 15 until step 15, 13 until step 12, 12 until step 10 Phase D, 10 until step 08 Phase B), each in its own savepoint: many round trips from this
+    // 20 tables x 4 checks (18 until step 20, 17 until step 16, 15 until step 15, 13 until step 12, 12 until step 10 Phase D, 10 until step 08 Phase B), each in its own savepoint: many round trips from this
     // machine to Neon (measured: 41 s in one run, over 60 s in a slower one).
   }, 120_000);
 

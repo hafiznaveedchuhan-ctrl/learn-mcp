@@ -67,6 +67,13 @@ export default defineConfig({
           BETTER_AUTH_SECRET: "test-only-secret-not-used-anywhere-else-0123456789",
           // Step 16: seals confirmation states (src/confirm.ts). Test-only, at least 32 bytes.
           REQUEST_STATE_KEY: "test-only-request-state-key-not-used-anywhere-else-0123456789",
+          // Step 20: FAKE Stripe values. No test reaches Stripe: test/billing-helpers.ts
+          // answers api.stripe.com itself and signs webhooks with this test secret.
+          STRIPE_SECRET_KEY: "sk_test_fake_key_for_tests_only",
+          STRIPE_WEBHOOK_SECRET: "whsec_test_only_secret_not_used_anywhere_else_012345",
+          STRIPE_PRICE_TEAM: "price_test_team",
+          STRIPE_PRICE_BUSINESS: "price_test_business",
+          UPSELL: "on",
           // https, so tokens are minted for https://example.com/mcp like a real deploy.
           BETTER_AUTH_URL: "https://example.com",
           // TEST-ONLY: the owner's string, for test helpers that do the owner's

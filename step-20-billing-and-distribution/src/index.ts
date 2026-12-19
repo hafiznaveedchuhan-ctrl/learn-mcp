@@ -21,7 +21,10 @@ function withVersion(response: Response): Response {
 
 // Step 11: the per-user Durable Object class, exported from the Worker's main
 // module so cloudflare.config.ts can declare it (exports.durableObject).
+import { handleStripeWebhook } from "./billing";
 export { UserState } from "./user-state";
+// Step 20: the per-company plan cache and monthly meter (src/company-usage.ts).
+export { CompanyUsage } from "./company-usage";
 // Step 13: the report Workflow class, declared in cloudflare.config.ts (exports.workflow).
 export { SalesReportWorkflow } from "./report-workflow";
 
@@ -102,6 +105,10 @@ async function route(request: Request, env: Env, ctx: ExecutionContext): Promise
   // (Phase E) the page where an invited person accepts an invitation.
   const pageResponse = request.method === "GET" ? renderPage(pathname) : undefined;
   if (pageResponse) return pageResponse;
+
+  // Step 20: Stripe's webhook. No token: Stripe proves itself with its
+  // signature on the raw body, checked first in src/billing.ts.
+  if (pathname === "/stripe/webhook") return handleStripeWebhook(request);
 
   // Every MCP request needs a valid token for this server and a current membership.
   // CORS preflight carries no token, so it goes straight to the MCP handler.

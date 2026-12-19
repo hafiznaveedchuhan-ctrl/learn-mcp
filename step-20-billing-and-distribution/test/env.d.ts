@@ -11,6 +11,9 @@ declare namespace Cloudflare {
     BETTER_AUTH_SECRET: string;
     /** Step 16: the confirmation sealing key (src/confirm.ts). */
     REQUEST_STATE_KEY: string;
+    /** Step 20: fake Stripe values (vitest.config.ts). */
+    STRIPE_SECRET_KEY: string;
+    STRIPE_WEBHOOK_SECRET: string;
     /** The test database as the OWNER role, for owner-side test helpers only (test/owner-db.ts). */
     TEST_OWNER_DATABASE_URL: string;
     /** Step 07: the enterprise test database (stockroom_test_enterprise) as the OWNER. */

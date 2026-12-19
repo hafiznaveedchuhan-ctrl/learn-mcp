@@ -16,7 +16,7 @@ import type { EventMessage } from "./src/outbox.ts";
 // The cf-worker attribute lets the types infer the Worker's exports (exports.default in tests).
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
 // The Worker's names, origin and resource ids (src/environments.ts).
-import { ORIGINS, RESOURCE_IDS, resourceNames, type DeployEnv } from "./src/environments.ts";
+import { ORIGINS, RESOURCE_IDS, STRIPE_PRICES, resourceNames, type DeployEnv } from "./src/environments.ts";
 
 
 // A function config with MODES (developers.cloudflare.com/cf/projects/#modes).
@@ -65,6 +65,9 @@ export default defineConfig(({ mode }) => {
     // use ctx.exports instead").
     exports: {
       UserState: exports.durableObject({ storage: "sqlite" }),
+      // Step 20: one CompanyUsage object per company ("org:<orgId>"): the plan
+      // cache and the monthly meter every tool call goes through (src/company-usage.ts).
+      CompanyUsage: exports.durableObject({ storage: "sqlite" }),
       // Step 13: the year-end report Workflow (src/report-workflow.ts). Declaring it
       // here creates it on deploy; its instances run inside THIS Worker.
       SalesReportWorkflow: exports.workflow({ name: names.salesReportWorkflow }),
@@ -92,6 +95,23 @@ export default defineConfig(({ mode }) => {
       // Set by the learner with `npx cf workers secrets update BETTER_AUTH_SECRET`
       // (in their own terminal); locally from .dev.vars, in tests from vitest.config.ts.
       BETTER_AUTH_SECRET: bindings.secret(),
+
+      // Step 20: Stripe, in TEST MODE only (a bootcamp-only sandbox). Read ONLY by
+      // src/billing.ts (ARCHITECTURE.md R7). The learner sets both in their own
+      // terminal: `npx cf workers secrets update STRIPE_SECRET_KEY` (sk_test_...)
+      // and `... STRIPE_WEBHOOK_SECRET` (whsec_..., from the webhook endpoint).
+      // Tests use fake values from vitest.config.ts; no test calls Stripe.
+      STRIPE_SECRET_KEY: bindings.secret(),
+      STRIPE_WEBHOOK_SECRET: bindings.secret(),
+      // The Stripe test-mode price of each paid plan (not secrets: ids). Made by
+      // scripts/stripe-setup.ts; the webhook maps a subscription's price back to a
+      // plan through these, never through the event's metadata.
+      STRIPE_PRICE_TEAM: bindings.text(STRIPE_PRICES.team),
+      STRIPE_PRICE_BUSINESS: bindings.text(STRIPE_PRICES.business),
+      // "on": a limit or plan answer carries the upgrade link. "off" for a build
+      // listed in ChatGPT's directory, which may not promote upgrades or link to
+      // checkout (OpenAI's guidelines, section 5.1; DISTRIBUTION.md). Limits stay.
+      UPSELL: bindings.text("on"),
 
       // Since step 06 the Worker reaches Neon ONLY through Hyperdrive, as the
       // least-privilege stockroom_connector role (migration 0005); no connection

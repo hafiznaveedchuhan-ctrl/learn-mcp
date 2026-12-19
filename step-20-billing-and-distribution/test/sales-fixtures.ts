@@ -169,6 +169,20 @@ export async function insertKnownCompany(
          WHERE NOT EXISTS (SELECT 1 FROM public.audit_log WHERE org_id = $1)`,
         [orgId],
       );
+      // Step 20 (0019): a plan row and one recorded checkout per company, so
+      // the data matrix CONTROL also covers company_plans and checkout_sessions.
+      await c.query(
+        `INSERT INTO public.company_plans (org_id, plan, status, plan_changed_at)
+         SELECT $1, 'business', 'active', 'epoch'
+         ON CONFLICT (org_id) DO NOTHING`,
+        [orgId],
+      );
+      await c.query(
+        `INSERT INTO public.checkout_sessions (org_id, session_id, plan, created_by)
+         SELECT $1, 'cs_fixture_' || md5($1), 'team', 'fixture'
+         ON CONFLICT DO NOTHING`,
+        [orgId],
+      );
       // Step 08, Phase B: one policy document with two passages (marker text),
       // so the data matrix's CONTROL and the no-WHERE checks also see the
       // company's own rows in policy_documents and policy_passages.

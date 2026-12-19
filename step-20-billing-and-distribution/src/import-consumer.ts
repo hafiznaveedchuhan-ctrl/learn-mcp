@@ -37,6 +37,7 @@ import { QUERIES } from "./queries";
 import { forTenant, resolveEnvelope, tenantLog, type TenantContext, type TenantDb, type Tier } from "./tenant";
 import type { TenantBinding } from "./tenant-databases";
 import { noteParentTrace, withSpan } from "./tracing";
+import { NO_BACKGROUND_REASON, planAllowsBackgroundWork } from "./plan-gate";
 import { deployEnvOf, resourceNames } from "./environments";
 
 
@@ -84,6 +85,12 @@ export async function handleImportMessage(body: unknown, authDb: D1Database, dea
     }
     if (who.tenant.role !== "admin") {
       await refuseImport(message, who.tenant, "the person who started it is no longer an admin of the company");
+      return "ack";
+    }
+    // Step 20: the plan at run time. A company that cancelled while its import
+    // was queued stops here, with the reason recorded, and nothing is written.
+    if (!(await planAllowsBackgroundWork(backgroundContext(who.tenant)))) {
+      await refuseImport(message, who.tenant, NO_BACKGROUND_REASON);
       return "ack";
     }
 

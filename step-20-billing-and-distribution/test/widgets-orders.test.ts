@@ -39,6 +39,7 @@ describe("OrdersTable widget (Phase C)", () => {
     expect(linked.map((t) => t.name).sort()).toEqual([
       "compare_periods",
       "generate_sales_report",
+      "get_my_plan", // step 20: the plan card
       "get_report_status",
       "get_sales_forecast",
       "get_sales_summary",

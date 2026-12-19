@@ -27,7 +27,7 @@ const refused = (res: RpcResult<ToolResult>) => res.error !== undefined || res.r
 const tool = (who: Company, name: string, args: Record<string, unknown> = {}) => callTool(who.admin.conn.token, name, args);
 
 describe("the tool list itself", () => {
-  it("is exactly the 31 tools this suite, ./events.test.ts, ../add-policy.test.ts, ../widgets-order-form.test.ts, ../skills-playbook.test.ts and ../draft-tools.test.ts, ../import-tool.test.ts and ./import-authority.test.ts and ./task-isolation.test.ts cover", async () => {
+  it("is exactly the 33 tools this suite, ../billing.test.ts, ./events.test.ts, ../add-policy.test.ts, ../widgets-order-form.test.ts, ../skills-playbook.test.ts and ../draft-tools.test.ts, ../import-tool.test.ts and ./import-authority.test.ts and ./task-isolation.test.ts cover", async () => {
     const res = await mcpRequest<{ tools: Array<{ name: string }> }>(c.karachi.admin.conn.token, "tools/list", {});
     expect((res.result?.tools ?? []).map((t) => t.name).sort()).toEqual([
       "add_policy_document", // step 08, Phase E (cross-company: add-policy.test.ts A6)
@@ -44,6 +44,7 @@ describe("the tool list itself", () => {
       "generate_sales_report", // step 14 (cross-company: task-isolation.test.ts T-1)
       "get_company_settings",
       "get_import_status", // step 12 (cross-company: import-authority.test.ts T-2)
+      "get_my_plan", // step 20 (T1 here; cross-company usage: ../billing.test.ts)
       "get_report_status", // step 13 (cross-company: report-authority.test.ts T-1)
       "get_sales_forecast", // step 19 (T1 here; ../dashboard.test.ts DB-6)
       "get_sales_summary",
@@ -60,6 +61,7 @@ describe("the tool list itself", () => {
       "submit_draft", // step 11 (D-1 to D-5)
       "update_company_playbook", // step 10, Phase D (cross-company: skills-playbook.test.ts PB-1 to PB-6)
       "update_company_settings",
+      "upgrade_plan", // step 20 (cross-company checkout: ../billing.test.ts)
       "view_draft", // step 11
     ]);
   });
@@ -94,6 +96,7 @@ describe.each(DIRECTIONS)("%s", (direction) => {
       ["show_sales_dashboard", { from: "2026-09-01", to: "2026-11-30", sections: ["recent_orders", "imports"] }],
       ["compare_periods", { a_from: "2026-11-01", a_to: "2026-11-30", b_from: "2026-09-01", b_to: "2026-10-31" }],
       ["get_sales_forecast", { months_ahead: 3 }],
+      ["get_my_plan", {}], // step 20
     ];
     const all: string[] = [];
     for (const [name, args] of calls) {

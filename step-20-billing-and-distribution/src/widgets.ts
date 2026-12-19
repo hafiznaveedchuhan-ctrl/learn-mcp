@@ -23,6 +23,7 @@ import salesChartHtml from "../widgets/dist/sales-chart.html?raw";
 import orderFormHtml from "../widgets/dist/order-form.html?raw";
 import taskStatusHtml from "../widgets/dist/task-status.html?raw";
 import dashboardHtml from "../widgets/dist/dashboard.html?raw";
+import planHtml from "../widgets/dist/plan.html?raw";
 
 /** The orders table, shown with list_orders results. */
 export const ORDERS_TABLE_URI = "ui://stockroom/orders-table.html";
@@ -43,7 +44,10 @@ export const TASK_STATUS_URI = "ui://stockroom/task-status.html";
 export const DASHBOARD_URI = "ui://stockroom/dashboard.html";
 
 /** Every widget resource, in a fixed order (test/tenancy/surfaces.test.ts S1 lists exactly these). */
-export const WIDGET_URIS = [ORDERS_TABLE_URI, SALES_CHART_URI, ORDER_FORM_URI, TASK_STATUS_URI, DASHBOARD_URI] as const;
+/** Step 20: the plan card, shown with get_my_plan (plan and usage, no checkout). */
+export const PLAN_URI = "ui://stockroom/plan.html";
+
+export const WIDGET_URIS = [ORDERS_TABLE_URI, SALES_CHART_URI, ORDER_FORM_URI, TASK_STATUS_URI, DASHBOARD_URI, PLAN_URI] as const;
 
 /** One static page per widget: the same for every company. */
 function registerWidget(server: McpServer, name: string, uri: string, description: string, html: string): void {
@@ -96,5 +100,14 @@ export function registerWidgetResources(server: McpServer): void {
       "compare_periods and get_sales_forecast results. Use for an overview of a period, a comparison or a forecast. " +
       "Not for paging through orders (the orders table) or placing an order (the order form).",
     dashboardHtml,
+  );
+  registerWidget(
+    server,
+    "Your plan",
+    PLAN_URI,
+    "CARD of the company's Stockroom plan: plan name, this month's usage in units with a bar, what is left and when " +
+      "usage starts again. The screen for get_my_plan results. It has no checkout and takes no payment details: " +
+      "upgrading is the upgrade_plan tool, which opens Stripe's own page.",
+    planHtml,
   );
 }

@@ -54,7 +54,7 @@ describe("input bounds", () => {
   it("V-1. every tool's input schema is strict and bounded", async () => {
     const res = await mcpRequest<{ tools: Array<{ name: string; inputSchema: Json }> }>(admin.token, "tools/list", {});
     const tools = res.result?.tools ?? [];
-    expect(tools.length).toBe(31); // step 19: + 3 dashboard tools
+    expect(tools.length).toBe(33); // step 20: + get_my_plan, upgrade_plan; step 19: + 3 dashboard tools
     const problems: string[] = [];
     for (const t of tools) looseFields(t.inputSchema, t.name, problems);
     expect(problems).toEqual([]);

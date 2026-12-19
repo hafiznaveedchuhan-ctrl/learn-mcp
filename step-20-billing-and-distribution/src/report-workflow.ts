@@ -65,6 +65,7 @@ import {
 import { QUERIES } from "./queries";
 import { forTenant, resolveEnvelope, tenantLog, type TenantContext } from "./tenant";
 import { noteParentTrace } from "./tracing";
+import { NO_BACKGROUND_REASON, planAllowsBackgroundWork } from "./plan-gate";
 
 /** Every database step: 3 retries with growing delays, and a hard time limit. */
 const DB_STEP: WorkflowStepConfig = {
@@ -229,6 +230,12 @@ export class SalesReportWorkflow extends WorkflowEntrypoint<Env, ReportParams> {
     if (!who.ok) {
       await this.endRun(params, runId, "refused", who.reason);
       return { refused: who.reason };
+    }
+    // Step 20: the plan at run time too. A company that cancelled (now Free)
+    // stops at its next step, even one that was waiting for a confirmation.
+    if (!(await planAllowsBackgroundWork(backgroundContext(who.tenant)))) {
+      await this.endRun(params, runId, "refused", NO_BACKGROUND_REASON);
+      return { refused: NO_BACKGROUND_REASON };
     }
     return fn(who.tenant);
   }

@@ -92,6 +92,8 @@ import {
   workflowStatusOf,
 } from "./tasks";
 import { SERVER_VERSION } from "./version";
+import { registerGetMyPlan, registerUpgradePlan } from "./plan-tools";
+import { upsellOn, usageConfirmation } from "./plan-gate";
 
 /**
  * Builds a fresh MCP server for ONE request.
@@ -137,6 +139,9 @@ export function createServer(options: ServerOptions = {}): McpServer {
   registerShowSalesDashboard(server); // step 19: generative UI
   registerComparePeriods(server);
   registerGetSalesForecast(server);
+  registerGetMyPlan(server); // step 20: plan and usage
+  // Step 20: UPSELL "off" (a ChatGPT listing, OpenAI guidelines 5.1) has no way to buy at all.
+  if (upsellOn()) registerUpgradePlan(server, era); // Stripe Checkout, owners and admins
   registerCreateOrder(server);
   registerOpenOrderForm(server); // step 09, Phase E
   // Step 11: a draft order built over several calls, kept in the user's own
@@ -151,12 +156,12 @@ export function createServer(options: ServerOptions = {}): McpServer {
   registerBulkImportOrders(server);
   registerGetImportStatus(server);
   // Step 13: year-end reports on a Cloudflare Workflow.
-  registerStartSalesReport(server);
+  registerStartSalesReport(server, era);
   registerGetReportStatus(server);
   registerApproveReport(server, era);
   // Step 14: the same report Workflow as an MCP task (src/tasks.ts); the three
   // step 13 tools above stay as the fallback for clients without Tasks.
-  registerGenerateSalesReport(server);
+  registerGenerateSalesReport(server, era);
   registerListCompanyMembers(server);
   // Step 07, Phase E: the company's settings and people.
   registerListMyCompanies(server);
@@ -1789,7 +1794,7 @@ async function startReportRun(
  * FALLBACK for clients without the Tasks extension (step 13's tool, unchanged
  * for its callers).
  */
-function registerStartSalesReport(server: McpServer): void {
+function registerStartSalesReport(server: McpServer, era: Era): void {
   server.registerTool(
     "start_sales_report",
     {
@@ -1803,16 +1808,22 @@ function registerStartSalesReport(server: McpServer): void {
         "Every call starts a new run. For any other range of months, use generate_sales_report.",
       inputSchema: z.strictObject({
         year: z.number().int().min(2000).max(2100).describe("The calendar year, for example 2026. Not in the future."),
+        // Step 20: a report that uses 2% or more of the monthly units asks first.
+        ...confirmationInputs,
       }),
       outputSchema: z.object({ run_id: z.string(), year: z.number().int(), status: z.literal("running") }),
       // Starts a new run every call (not idempotent); writes only a report row, never business data.
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    async ({ year }, ctx) => {
+    async (args, ctx) => {
+      const { year } = args;
       const limited = await writeLimitError(ctx, "start_sales_report");
       if (limited) return toolError(limited);
       const thisYear = Number(todayUtc().slice(0, 4));
       if (year > thisYear) return toolError(`${year} is in the future; the latest year you can report on is ${thisYear}.`);
+      // Step 20: a year's report is 120 units: on Team (5,000) that is 2.4%, so the user confirms it.
+      const spend = await usageConfirmation(ctx, era, "start_sales_report", args);
+      if (!spend.ok) return spend.result;
 
       // One calendar year is 12 months: it never needs a confirmation.
       const started = await startReportRun(ctx, "start_sales_report", `${year}-01`, `${year}-12`, true);
@@ -1834,7 +1845,7 @@ function registerStartSalesReport(server: McpServer): void {
  * follow with get_report_status: the server MUST NOT return a task to a client
  * that did not declare the extension.
  */
-function registerGenerateSalesReport(server: McpServer): void {
+function registerGenerateSalesReport(server: McpServer, era: Era): void {
   registerAppTool(
     server,
     "generate_sales_report",
@@ -1860,12 +1871,15 @@ function registerGenerateSalesReport(server: McpServer): void {
           .describe(
             `Only for a report over ${CONFIRM_ABOVE_MONTHS} months, and only after the user agreed to its size. Leave it out otherwise.`,
           ),
+        // Step 20: a report of up to 12 months that uses 2% or more of the monthly units asks first.
+        ...confirmationInputs,
       }),
       // No outputSchema: a task answer carries no structuredContent (the SDK
       // would refuse it), and the plain answer is described above.
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     },
-    async ({ from_month, to_month, confirm_large_report }, ctx) => {
+    async (args, ctx) => {
+      const { from_month, to_month, confirm_large_report } = args;
       const limited = await writeLimitError(ctx, "generate_sales_report");
       if (limited) return toolError(limited);
       const months = monthsBetween(from_month, to_month);
@@ -1889,6 +1903,12 @@ function registerGenerateSalesReport(server: McpServer): void {
         );
       }
       const preconfirmed = !large || confirm_large_report === true;
+      // Step 20: the usage share, for a report that has no confirmation of its
+      // own (over 12 months already asks, and its question names the months).
+      if (!large) {
+        const spend = await usageConfirmation(ctx, era, "generate_sales_report", args);
+        if (!spend.ok) return spend.result;
+      }
 
       const started = await startReportRun(ctx, "generate_sales_report", from_month, to_month, preconfirmed);
       if (!started.ok) return started.error;

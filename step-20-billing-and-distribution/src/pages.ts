@@ -5,6 +5,7 @@
  *   /select-company  postLogin page: pick the company this connection acts for
  *   /consent         consentPage: allow or deny the AI app
  *   /accept-invitation  (step 07, Phase E) accept an invitation from invite_member
+ *   /plans, /billing/done  (step 20) the plans, and the page after a Stripe payment
  *
  * Plain HTML + fetch, no framework. The pages are static: nothing from the URL
  * is put into the HTML on the server. The browser script shows query values with
@@ -15,6 +16,7 @@
  * checks the signature, then continues the authorization and answers with the
  * next URL to open.
  */
+import { PLAN_IDS, PLANS } from "./plans";
 
 const STYLE = `
   body { font-family: system-ui, sans-serif; max-width: 26rem; margin: 3rem auto; padding: 0 1rem; color: #1f2328; }
@@ -61,6 +63,7 @@ const SCRIPT_HELPERS = `
   }
   function showError(e) { document.getElementById("error").textContent = e.message; }
 `;
+
 
 function page(title: string, body: string, script: string): Response {
   const html = `<!doctype html>
@@ -223,6 +226,41 @@ function acceptInvitationPage(): Response {
   );
 }
 
+/**
+ * Step 20: the public plans page that limit and plan answers link to (book
+ * lesson 17.9: "answer unpaid customers with a link to the plans page"). It
+ * only describes the plans, built from src/plans.ts; it has no checkout and
+ * no sign-in. Buying happens from the AI app (upgrade_plan opens Stripe for
+ * the signed-in company), never from a page anyone can open.
+ */
+function plansPage(): Response {
+  const rows = PLAN_IDS.map((id) => {
+    const p = PLANS[id];
+    const price = p.priceUsd === 0 ? "Free" : `$${p.priceUsd} / month`;
+    return `<tr><td>${p.name}</td><td>${price}</td><td>${p.monthlyUnits.toLocaleString("en-US")}</td><td>${p.backgroundWork ? "Yes" : "No"}</td></tr>`;
+  }).join("");
+  return page(
+    "Plans",
+    `<h1>Stockroom plans</h1>
+<p>Every company starts on Free. Usage is counted in units per calendar month (UTC): an ordinary request is 1 unit, a search by meaning 3, a bulk import 5 per 100 rows, and a sales report 10 per month it covers.</p>
+<table><thead><tr><th>Plan</th><th>Price</th><th>Units per month</th><th>Imports and reports</th></tr></thead><tbody>${rows}</tbody></table>
+<p>To upgrade, a company owner or admin asks the assistant to upgrade the plan. Payment happens on Stripe's own page, never inside the chat.</p>
+<p class="muted">Test mode: no real money moves on this bootcamp server.</p>`,
+    "",
+  );
+}
+
+/** Where Stripe sends the person after paying. The plan changes only when Stripe's webhook confirms it. */
+function billingDonePage(): Response {
+  return page(
+    "Payment received",
+    `<h1>Thank you</h1>
+<p>Stripe has your payment. Your company's plan changes as soon as Stripe confirms it to Stockroom, usually within a few seconds.</p>
+<p>Go back to your AI app and ask for your plan (get_my_plan) to see it.</p>`,
+    "",
+  );
+}
+
 /** Returns the page for a path, or undefined if the path is not one of ours. */
 export function renderPage(pathname: string): Response | undefined {
   switch (pathname) {
@@ -234,6 +272,10 @@ export function renderPage(pathname: string): Response | undefined {
       return selectCompanyPage();
     case "/consent":
       return consentPage();
+    case "/plans":
+      return plansPage();
+    case "/billing/done":
+      return billingDonePage();
     default:
       return undefined;
   }

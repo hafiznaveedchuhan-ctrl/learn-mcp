@@ -14,6 +14,7 @@
 import { env, exports } from "cloudflare:workers";
 import { signJWT } from "better-auth/plugins/jwt";
 import { createAuth } from "../src/auth";
+import { withOwnerTenant } from "./owner-db";
 
 export const BASE = "https://example.com";
 export const MCP_URL = `${BASE}/mcp`;
@@ -197,7 +198,34 @@ export async function connect(cookie: string, orgId?: string, scope?: string): P
   sharedClientId ??= await registerClient();
   const token = await authorize(cookie, sharedClientId, orgId, scope);
   const claims = decodeJwt(token);
-  return { token, userId: String(claims.sub), orgId: String(claims.org_id) };
+  const connection = { token, userId: String(claims.sub), orgId: String(claims.org_id) };
+  await givePlan(connection.orgId);
+  return connection;
+}
+
+/** Companies this test file already gave a plan (one owner query per company, not per connect). */
+const planned = new Set<string>();
+
+/**
+ * Step 20: every test company starts on the BUSINESS plan (25,000 units, imports
+ * and reports), so the tests from earlier steps exercise their tools, not the
+ * Free limit. The row is written as the owner, the way Stripe's webhook would
+ * leave it, with plan_changed_at at the epoch, so any real plan change in a
+ * billing test is newer and wins. No row at all (Free) is tested in
+ * test/billing.test.ts by deleting it. Production code has no test default.
+ */
+export async function givePlan(orgId: string, plan: "free" | "team" | "business" = "business"): Promise<void> {
+  if (plan === "business" && planned.has(orgId)) return;
+  await withOwnerTenant(orgId, (c) =>
+    c.query(
+      `INSERT INTO public.company_plans (org_id, plan, status, plan_changed_at)
+       SELECT $1, $2::text, 'active', 'epoch'
+       ON CONFLICT (org_id) DO UPDATE SET plan = EXCLUDED.plan, status = EXCLUDED.status, updated_at = now()`,
+      [orgId, plan],
+    ),
+  );
+  if (plan === "business") planned.add(orgId);
+  else planned.delete(orgId);
 }
 
 /** Signs up a fresh user and connects them (to their personal company). */

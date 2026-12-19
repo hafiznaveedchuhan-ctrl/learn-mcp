@@ -37,6 +37,17 @@ export const RESOURCE_IDS: Record<DeployEnv, { d1: string; kv: string; hyperdriv
   },
 };
 
+/**
+ * Step 20: the Stripe TEST-MODE price of each paid plan (ids, not secrets),
+ * made by scripts/stripe-setup.ts in the learner's bootcamp sandbox (2026-12-19). Before it
+ * had run they said "price_not_set", and upgrade_plan answered that billing was
+ * not set up yet instead of opening a checkout.
+ */
+export const STRIPE_PRICES = {
+  team: "price_1UoL42J6vfCTWWLikT6LWYRX",
+  business: "price_1UoL43J6vfCTWWLiDx3iMenx",
+} as const;
+
 /** Every resource name of the environment, all starting with the Worker's name. */
 export function resourceNames(_env: DeployEnv) {
   const worker = "learn-mcp-step-20";

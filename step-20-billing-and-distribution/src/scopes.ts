@@ -57,6 +57,7 @@ export const TOOL_SCOPES = {
   show_sales_dashboard: READ, // step 19: the dashboard tools only read
   compare_periods: READ,
   get_sales_forecast: READ,
+  get_my_plan: READ, // step 20: plan and usage, never a checkout
   // Write: a member's everyday changes.
   create_order: WRITE,
   add_to_draft: WRITE,
@@ -72,6 +73,7 @@ export const TOOL_SCOPES = {
   add_policy_document: ADMIN,
   bulk_import_orders: ADMIN,
   approve_report: ADMIN,
+  upgrade_plan: ADMIN, // step 20: opens Stripe Checkout for the company (owners and admins)
 } as const satisfies Record<string, StockroomScope>;
 
 export type ToolName = keyof typeof TOOL_SCOPES;

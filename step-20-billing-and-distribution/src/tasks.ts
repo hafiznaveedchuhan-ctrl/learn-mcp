@@ -72,6 +72,16 @@ export function clientSupportsTasks(ctx: unknown): boolean {
   return typeof extensions === "object" && extensions !== null && TASKS_EXTENSION_ID in extensions;
 }
 
+/**
+ * Step 20: true when the client declared URL-mode elicitation (elicitation.url),
+ * so it can open a page outside the chat for the user, such as Stripe Checkout.
+ * A bare "elicitation: {}" means forms only, so it does not count.
+ */
+export function clientSupportsUrlElicitation(ctx: unknown): boolean {
+  const elicitation = clientCapabilities(ctx).elicitation as { url?: unknown } | undefined;
+  return typeof elicitation === "object" && elicitation !== null && typeof elicitation.url === "object" && elicitation.url !== null;
+}
+
 /** True when the client can answer an elicitation form (the confirmation of a large report). */
 export function clientSupportsElicitation(ctx: unknown): boolean {
   const elicitation = clientCapabilities(ctx).elicitation;

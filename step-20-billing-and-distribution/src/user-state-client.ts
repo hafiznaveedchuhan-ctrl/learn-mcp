@@ -1,6 +1,6 @@
 import { exports } from "cloudflare:workers";
 import { ProtocolError, ProtocolErrorCode } from "@modelcontextprotocol/server";
-import type { CallContext } from "./identity";
+import { requireIdentity, type CallContext } from "./identity";
 import { tenantLog, tenantObjectName } from "./tenant";
 import { WRITE_LIMIT, WRITE_WINDOW_MS } from "./user-state";
 
@@ -19,6 +19,30 @@ import { WRITE_LIMIT, WRITE_WINDOW_MS } from "./user-state";
 export function userStateFor(ctx: CallContext) {
   const namespace = exports.UserState;
   return namespace.get(namespace.idFromName(tenantObjectName(ctx)));
+}
+
+/**
+ * Step 20: the ONE way to reach a company's CompanyUsage Durable Object (its
+ * plan cache and monthly meter, src/company-usage.ts). Named "org:<orgId>":
+ *   - companyUsageFor(ctx): the company from the verified token (the plan gate
+ *     in audited(), get_my_plan, the background-work checks);
+ *   - companyUsageForOrg(orgId): only for the Stripe webhook, which has no
+ *     signed-in user. Its orgId comes from the company's own stored Checkout
+ *     or subscription record in Neon (src/billing.ts), never from the event's
+ *     metadata or any tool input.
+ * The per-user name "org:<orgId>:user:<userId>" can never equal "org:<orgId>",
+ * so a user's object and the company's are always different objects.
+ */
+export function companyUsageFor(ctx: CallContext) {
+  return companyUsageForOrg(requireIdentity(ctx).orgId);
+}
+
+export function companyUsageForOrg(orgId: string) {
+  // Same shape rule as tenantKey: a company id never contains ":", so no name
+  // can pretend to be another company's or a user's object.
+  if (orgId.length === 0 || orgId.includes(":")) throw new Error("Invalid company id for a Durable Object name");
+  const namespace = exports.CompanyUsage;
+  return namespace.get(namespace.idFromName(`org:${orgId}`));
 }
 
 /**

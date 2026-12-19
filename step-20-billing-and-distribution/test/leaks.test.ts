@@ -60,10 +60,39 @@ async function bypassesReachableByConnector(c: Client): Promise<{ functions: str
   };
 }
 
+/**
+ * Step 20: the ONLY two SECURITY DEFINER functions allowed (migration 0019).
+ * Stripe's webhook has no signed-in user, so forced row-level security hides
+ * which company a Checkout session or subscription belongs to. Each function
+ * takes one exact Stripe id and returns one company id (text), never a row, so
+ * it can't be used to read business data. Anything else still fails below.
+ */
+const BILLING_LOOKUPS = ["public.billing_org_for_session", "public.billing_org_for_subscription"];
+const withoutLookups = (f: { functions: string[]; views: string[]; matviews: string[] }) => ({
+  ...f,
+  functions: f.functions.filter((name) => !BILLING_LOOKUPS.includes(name)),
+});
+
 describe("(b) nothing that skips row-level security is reachable by the connector", () => {
   it("no SECURITY DEFINER function, no non-invoker view and no materialized view the connector can use", async () => {
     const found = await withOwnerDb(bypassesReachableByConnector);
-    expect(found).toEqual({ functions: [], views: [], matviews: [] });
+    expect(withoutLookups(found)).toEqual({ functions: [], views: [], matviews: [] });
+    expect(found.functions.filter((name) => BILLING_LOOKUPS.includes(name))).toEqual(BILLING_LOOKUPS);
+    // The two allowed ones take ONE text argument and return ONE text value: a company id, never rows.
+    const shapes = await withOwnerDb(async (c) =>
+      (
+        await c.query<{ name: string; args: string; result: string; retset: boolean }>(
+          `SELECT n.nspname || '.' || p.proname AS name, pg_get_function_identity_arguments(p.oid) AS args,
+                  pg_get_function_result(p.oid) AS result, p.proretset AS retset
+             FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace
+            WHERE n.nspname || '.' || p.proname = ANY($1::text[]) ORDER BY 1`,
+          [BILLING_LOOKUPS],
+        )
+      ).rows,
+    );
+    expect(shapes.map((s) => ({ ...s, args: s.args.replace(/^\w+ /, "") }))).toEqual(
+      BILLING_LOOKUPS.map((name) => ({ name, args: "text", result: "text", retset: false })),
+    );
   });
 
   it("control: the same check DOES find one of each when planted (inside a rolled-back transaction)", async () => {
@@ -84,7 +113,7 @@ describe("(b) nothing that skips row-level security is reachable by the connecto
       }
     });
     // The security_invoker view is NOT reported: it is safe.
-    expect(found).toEqual({
+    expect(withoutLookups(found)).toEqual({
       functions: ["public.planted_definer"],
       views: ["public.planted_view"],
       matviews: ["public.planted_matview"],

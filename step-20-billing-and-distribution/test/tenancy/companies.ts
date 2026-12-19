@@ -112,6 +112,15 @@ export function mentions(text: string, b: Company): boolean {
 }
 
 /** Every table with an org_id column in one database, from that database's own catalog. */
+/**
+ * Step 20: billing rows (migration 0019) live in the SHARED database for every
+ * company, enterprise ones included (src/tenant.ts forBilling): they are
+ * Stockroom's own record of who pays, not the company's business data. So the
+ * "each company's rows only in its own database" checks leave them out; their
+ * isolation is proved by row-level security (data-matrix) and test/billing.test.ts.
+ */
+export const SHARED_BILLING_TABLES = ["public.checkout_sessions", "public.company_plans"];
+
 export async function orgTables(binding: TenantBinding): Promise<string[]> {
   return withOwnerDb(
     async (c) =>
@@ -122,7 +131,7 @@ export async function orgTables(binding: TenantBinding): Promise<string[]> {
             WHERE column_name = 'org_id' AND table_schema IN ('public', 'staging')
             ORDER BY 1`,
         )
-      ).rows.map((r) => r.name),
+      ).rows.map((r) => r.name).filter((name) => !SHARED_BILLING_TABLES.includes(name)),
     binding,
   );
 }

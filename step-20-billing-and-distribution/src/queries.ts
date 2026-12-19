@@ -7,6 +7,11 @@
  *     model never sends SQL and a value can never change what a query does.
  *   - $1 is ALWAYS the caller's company (org_id), from the verified token, and
  *     every business table in a statement is filtered or joined on org_id.
+ *     Three step 20 statements are the only exceptions, because they read no
+ *     business table: stripeEventInsert (an event id, a table with no company
+ *     data) and the webhook's two narrow lookups billingOrgForSession and
+ *     billingOrgForSubscription ($1 is the Stripe id; the SECURITY DEFINER
+ *     function returns only the company that the server itself recorded).
  *   - Optional filters use the "($n::type IS NULL OR ...)" form, so one fixed
  *     statement serves every combination of filters.
  *
@@ -697,6 +702,58 @@ export const QUERIES = {
   subscriberDeleteUser: `
     DELETE FROM public.event_subscribers
     WHERE org_id = $1 AND user_id = $2::text`,
+
+  // --- Step 20: billing (0019), always in the SHARED database (forBilling) ---
+
+  // The company's plan record; no row means Free. Params: $1 org.
+  planRead: `
+    SELECT plan, status, stripe_subscription_id, plan_changed_at
+    FROM public.company_plans
+    WHERE org_id = $1`,
+
+  // A Checkout session the server just created, recorded against THIS company.
+  // Params: $1 org, $2 session id, $3 plan, $4 user id (who asked).
+  checkoutInsert: `
+    INSERT INTO public.checkout_sessions (org_id, session_id, plan, created_by)
+    SELECT $1, $2::text, $3::text, $4::text`,
+
+  // The plan a session was opened for: from OUR record, never from Stripe's
+  // metadata. Params: $1 org, $2 session id.
+  checkoutRead: `
+    SELECT plan
+    FROM public.checkout_sessions
+    WHERE org_id = $1 AND session_id = $2::text`,
+
+  // Applies a plan change unless a NEWER one is already recorded (Stripe can
+  // deliver an old event after a new one). Returns a row only when applied.
+  // Params: $1 org, $2 plan, $3 status, $4 customer id or null,
+  // $5 subscription id or null, $6 the event's time.
+  planApply: `
+    INSERT INTO public.company_plans (org_id, plan, status, stripe_customer_id, stripe_subscription_id, plan_changed_at, updated_at)
+    SELECT $1, $2::text, $3::text, $4::text, $5::text, $6::timestamptz, now()
+    ON CONFLICT (org_id) DO UPDATE
+      SET plan = EXCLUDED.plan,
+          status = EXCLUDED.status,
+          stripe_customer_id = COALESCE(EXCLUDED.stripe_customer_id, company_plans.stripe_customer_id),
+          stripe_subscription_id = COALESCE(EXCLUDED.stripe_subscription_id, company_plans.stripe_subscription_id),
+          plan_changed_at = EXCLUDED.plan_changed_at,
+          updated_at = now()
+      WHERE company_plans.plan_changed_at <= EXCLUDED.plan_changed_at
+    RETURNING plan, plan_changed_at`,
+
+  // Records a Stripe event id; returns a row only the FIRST time (a repeated
+  // delivery returns nothing and changes nothing). stripe_events holds no
+  // company data, so it has no org_id. Params: $1 event id, $2 event type.
+  stripeEventInsert: `
+    INSERT INTO public.stripe_events (event_id, type)
+    VALUES ($1::text, $2::text)
+    ON CONFLICT (event_id) DO NOTHING
+    RETURNING event_id`,
+
+  // The webhook's narrow lookups (SECURITY DEFINER, 0019): only a company id.
+  // Params: $1 a Checkout session id / a subscription id.
+  billingOrgForSession: `SELECT public.billing_org_for_session($1::text) AS org_id`,
+  billingOrgForSubscription: `SELECT public.billing_org_for_subscription($1::text) AS org_id`,
 } as const;
 
 export type QueryName = keyof typeof QUERIES;

@@ -1,0 +1,21 @@
+/* Step 20: the plan card. Colours come from base.css (host variables). */
+h1 {
+  font-size: 15px;
+  margin: 0 0 6px;
+}
+
+p {
+  margin: 4px 0;
+}
+
+progress {
+  width: 60%;
+  vertical-align: middle;
+}
+
+button {
+  margin-top: 8px;
+  font: inherit;
+  padding: 4px 12px;
+  cursor: pointer;
+}
