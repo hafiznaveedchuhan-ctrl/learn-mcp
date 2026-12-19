@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Step 17: checks the boundaries in ARCHITECTURE.md (R1 to R6) on every change.
+# Step 17: checks the boundaries in ARCHITECTURE.md (R1 to R7; R7 since step 20) on every change.
 # Run from the step folder: npm run check:architecture (CI runs it too).
 #
 # What it CAN'T catch (it matches text, it doesn't understand the code): a
@@ -53,6 +53,8 @@ check R3 "\\b(idFromName|getByName|idFromString|newUniqueId)\\(" src "src/user-s
   "only src/user-state-client.ts may name a Durable Object (from the verified context)"
 check R4 "\\b(BETTER_AUTH_SECRET|REQUEST_STATE_KEY)\\b" src "src/auth.ts src/auth-instance.ts src/confirm.ts" \
   "only the auth and confirmation modules may read these secrets"
+check R7 "\\b(STRIPE_SECRET_KEY|STRIPE_WEBHOOK_SECRET)\\b" src "src/billing.ts" \
+  "only src/billing.ts may read the Stripe secrets"
 check R5 "import[^;]*\\btracing\\b[^;]*from [\"']cloudflare:workers[\"']|\\.tracing\\." src "src/tracing.ts" \
   "use the helpers in src/tracing.ts instead of the tracing API"
 check R6 "\\b(innerHTML|outerHTML|insertAdjacentHTML|dangerouslySetInnerHTML)\\b|\\beval\\(|new Function\\(" widgets/src "" \
@@ -62,4 +64,4 @@ if [ "$failures" -gt 0 ]; then
   echo "check-architecture: $failures violation(s). See ARCHITECTURE.md; change a rule in its own commit, never with the code it governs."
   exit 1
 fi
-echo "check-architecture: R1 to R6 hold."
+echo "check-architecture: R1 to R7 hold."
