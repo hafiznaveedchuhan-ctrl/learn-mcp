@@ -1,0 +1,169 @@
+/*
+ * Step 19: the widget library's ONE theme. Every widget imports it (after
+ * ../shared/base.css, which maps the host's style variables to --ink, --sub,
+ * --line and --danger). Host colours first, system colours as the fallback,
+ * never a fixed white or black: the page sits on the host's card in light or
+ * dark mode. Colour is never the only cue: every value is also written in words.
+ */
+:root {
+  /* Bars: the host's "info" colour, then a system colour. */
+  --bar: var(--color-text-info, var(--color-border-info, LinkText));
+  --up: var(--color-text-success, #2e7d32);
+  --down: var(--color-text-danger, #c62828);
+}
+
+h1,
+h2,
+h3 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0 0 6px;
+}
+
+h1 {
+  font-size: 15px;
+}
+
+/* A block of the library: KPI card, table, chart or text. */
+.block {
+  margin: 0 0 12px;
+}
+
+/* KPI cards sit side by side and wrap on a narrow host. */
+.kpis {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0 0 12px;
+}
+
+.kpi {
+  flex: 1 1 150px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 8px 10px;
+}
+
+.kpi .kpi-title {
+  color: var(--sub);
+  font-size: 12px;
+}
+
+.kpi .kpi-value {
+  font-size: 20px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.kpi .kpi-change {
+  font-size: 12px;
+}
+
+.kpi .up {
+  color: var(--up);
+}
+
+.kpi .down {
+  color: var(--down);
+}
+
+/* Charts: many months keep their size and scroll sideways instead of squeezing. */
+.chart {
+  overflow-x: auto;
+}
+
+.chart svg {
+  display: block;
+}
+
+/* A few bars keep their own size and only shrink to fit; many months keep it and scroll sideways. */
+.chart svg:not(.wide) {
+  max-width: 100%;
+  height: auto;
+}
+
+.bar {
+  fill: var(--bar);
+}
+
+/* A forecast bar: outlined and dashed, AND its label says "estimate". */
+.bar.estimate {
+  fill: transparent;
+  stroke: var(--bar);
+  stroke-width: 1.5;
+  stroke-dasharray: 4 3;
+}
+
+.axis {
+  stroke: var(--line);
+  stroke-width: 1;
+}
+
+.label {
+  fill: var(--ink);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.label.sub {
+  fill: var(--sub);
+}
+
+details {
+  margin-top: 8px;
+}
+
+summary {
+  cursor: pointer;
+}
+
+summary:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 6px;
+}
+
+caption {
+  text-align: left;
+  font-weight: 600;
+  padding-bottom: 6px;
+}
+
+th,
+td {
+  text-align: left;
+  padding: 4px 8px;
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+th {
+  font-weight: 600;
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+/* A row of buttons (period switch, chart grouping). The chosen one says "(shown)" in words too. */
+.switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.switch button[aria-pressed="true"] {
+  font-weight: 600;
+  border-color: var(--ink);
+}

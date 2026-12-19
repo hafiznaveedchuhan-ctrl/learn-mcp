@@ -1,0 +1,6 @@
+/* Step 09, Phase D: the sales chart. Step 19: bars, table and switch styles now come from lib/theme.css. */
+h2 {
+  font-size: 14px;
+  font-weight: 600;
+  margin: 0 0 6px;
+}
