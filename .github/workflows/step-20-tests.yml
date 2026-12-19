@@ -1,6 +1,6 @@
-# Step 19: the full test suite (Vitest in the Workers runtime), the type check
+# Step 20: the full test suite (Vitest in the Workers runtime), the type check
 # and the architecture check (step-20-billing-and-distribution/ARCHITECTURE.md)
-# on every change to step 19. Tests only: step 19 is deployed by hand,
+# on every change to step 20. Tests only: step 20 is deployed by hand,
 # after the learner approves, to its one Worker (learn-mcp-step-20).
 #
 # The tests need ONE secret: STEP20_TEST_DATABASE_URL, the owner's connection

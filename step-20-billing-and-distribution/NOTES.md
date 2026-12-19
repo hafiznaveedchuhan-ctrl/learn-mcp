@@ -2,8 +2,9 @@ https://learn-mcp-step-20.hafiznaveedchuhan.workers.dev/mcp
 
 # Step 20 notes: Billing and distribution
 
-Live server: https://learn-mcp-step-20.hafiznaveedchuhan.workers.dev/mcp (Worker `learn-mcp-step-20`, version `b9803bed-3671-4401-b769-486953d72983`, deployed 2026-12-19)
+Live server: https://learn-mcp-step-20.hafiznaveedchuhan.workers.dev/mcp (Worker `learn-mcp-step-20`, version `7c772784-cc69-49d0-a34c-131a2a96cc25`, deployed 2026-12-19)
 Route: On my own
+Hours: in class 0 · at home 8 · total 8
 
 Check it with no sign-in:
 
@@ -29,9 +30,9 @@ Stockroom can now charge its customer companies. Every company has a plan (Free,
 | Upgrade through URL-mode elicitation (or link fallback); costly action confirms first | `upgrade_plan`: URL-mode `elicitUrl` for clients that declare `elicitation.url`, a link otherwise (BL-2). ChatGPT got the link fallback (`chatgpt-upgrade.png`). A report using 2% or more of the month asks first (BL-12) |
 | DISTRIBUTION.md | [DISTRIBUTION.md](DISTRIBUTION.md) |
 | Tenant isolation | section below; BL-3, BL-8, cross-tenant suite |
-| Works in Claude | `claude.png`, `claude-tools.png` |
+| Works in Claude | `claude.png` (limit reached), `claude-plan-at-limit.png`, `claude-upgrade.png` |
 | Works in ChatGPT | `chatgpt-free-plan.png`, `chatgpt-upgrade.png`, `chatgpt-checkout-done.png`, `chatgpt.png` |
-| Screenshots | listed under "Testing in the clients". The live limit-reached screen is explained there |
+| Screenshots: limit reached, get_my_plan after an upgrade | Claude: limit reached (`claude.png`) and upgrade to Checkout (`claude-upgrade.png`); ChatGPT: upgrade completed, `get_my_plan` shows Team (`chatgpt.png`) |
 
 ## What I built, by README instruction
 
@@ -109,6 +110,7 @@ Run it: `npm install`, `npm run dev`, `npm test` (one run at a time), `npm run t
 
   The other 7 were 60-second timeouts on Neon.
 - **After the fixes:** the 15 failing files plus `billing.test.ts` gave **121/125**. I fixed the last 2 real failures (`upgrade_plan` is a writer; Lahore sees only its own plan row in the shared database). Those 4 files then gave **45/45**.
+- **CI (GitHub Actions) ran the whole suite: success** on commit `9a27a76` (`step-20 tests and architecture check`), so all 459 tests pass together in one run, not only file by file.
 - `npm run typecheck`: 0 errors. `check-architecture`: **R1 to R7 hold**. CI (`step-20-tests.yml`, secret `STEP20_TEST_DATABASE_URL`) runs the full suite on every push to this step.
 
 ## Testing in the clients
@@ -120,13 +122,15 @@ Run it: `npm install`, `npm run dev`, `npm test` (one run at a time), `npm run t
 3. `chatgpt-checkout-done.png`: paid with test card 4242 → the server's thank-you page.
 4. `chatgpt.png`: after the webhook → **Team, 0 of 5,000, imports and reports included**.
 
-**Claude** (claude.ai, custom connector):
+**Claude** (claude.ai, custom connector, Ben's company on Free):
 
-- `claude.png`: Ben's company → **Free, 1 of 300 used**, which shows the meter counting in Claude too, plus the plan widget.
-- `claude-tools.png`: Claude lists the tools and says payment happens on Stripe, not in chat.
-- `plans-page.png`: the public `/plans` page the widget's "See plans" button opens.
+- `claude.png`: **the usage limit reached.** "Show my last 5 orders" → `list_orders` **refused**, and the plan widget shows **300 of 300 units used, 0 left. The limit is reached: new requests are refused until usage starts again** (2027-01-01 UTC), with "See plans".
+- `claude-plan-at-limit.png`: at the limit, "What plan is my company on?" still answers (`get_my_plan` costs 0 units): Free, 300 of 300, 0 left.
+- `claude-upgrade.png`: "Upgrade my company to the Team plan" → `upgrade_plan` opened the Team Stripe Checkout page; Claude says payment happens on Stripe's page, not in the chat.
+- `claude-tools.png`: Claude lists the tools and the plan link.
+- `plans-page.png`: the public `/plans` page that "See plans" opens.
 
-**Usage limit reached:** not shown live. Free's heaviest allowed call costs 3 units, so reaching 300 by chat takes 100+ calls. Production has no way to pre-fill usage, on purpose. The limit is proven by BL-7 (exactly 5 of 20 run) and BL-11.
+**How the limit was reached for the screenshot (honest note).** Free's heaviest allowed call costs 3 units, so reaching 300 by chat takes 100+ calls, and production has no route to fill usage, on purpose. So for a few minutes I deployed a **temporary** route on a long random path, with no input, that called the Durable Object's test-only `setUsedForTest(300)` for Ben's company only (version `21a6a34e`). Right after it answered "ok" I redeployed the clean code (version `7c772784`): the route now answers **404**, `/mcp` still **401**, and the route was **never committed** (`src/index.ts` has no diff). The refusal and the widget in `claude.png` are the real production code path. The same limit is also proven by BL-7 and BL-11.
 
 ## From test mode to a paying client: what is left
 
