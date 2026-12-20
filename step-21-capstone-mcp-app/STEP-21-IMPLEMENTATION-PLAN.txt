@@ -1,0 +1,917 @@
+STEP 21 | STOCKROOM INVENTORY
+End-to-end implementation plan for review
+Build and Sell MCP Apps | The CCDV-F Bootcamp Part I
+
+STATUS  Staging authorized and deployed. Production and extra spending remain unauthorized.
+
+SIMULATION INPUTS - DEVELOPMENT ONLY
+
+Karachi Traders is a fictional Karachi wholesaler with one stockroom, about 200 SKUs, four staff and one manager. Excel and WhatsApp can disagree. The simulated goal is a weekly review of 20 minutes or less from 45. Use PKR, Asia/Karachi, outstanding approved units only, private versioned drafts expiring after seven inactive days and manager-only approval, correction and line closure. See CLIENT.md for all twelve simulated inputs. No interview, acceptance, measured improvement or sale has occurred.
+
+See CLIENT.md for the Black Tea example, five simulated tests and open real-client interview.
+
+Project folder    step-21-capstone-mcp-app
+Starting point    step-20-billing-and-distribution
+Review references AGENTS.md, Step 20 NOTES.md and source, Step 21 README.md,
+                  SUBMITTING.md sections 8-10, docs/agentic-app-verification.md
+
+CONTENTS
+  1. Customer, business requirements and acceptance tests
+  2. Grading and Core coverage
+  3. Two selected extras and eleven omissions
+  4. Architecture, data model and access rules
+  5. MCP tools and the four screens
+  6. Twelve implementation milestones
+  7. Evaluation set of 25 prompts
+  8. Pricing, demo and defence
+  9. Responsibilities and final sign-off
+
+
+1. CUSTOMER, BUSINESS REQUIREMENTS AND ACCEPTANCE TESTS
+======================================================
+
+ASSUMPTIONS - pending the client interview. Throughout this plan, customer
+needs, pricing, operating rules and extras remain proposals until supported
+by client evidence in CLIENT.md. Owner approval is separate from acceptance.
+
+The proposed first inventory customer is a small distributor or retailer
+operating one stockroom. The team tracks stock in a shared spreadsheet.
+The priority is to prevent stockouts without accidentally ordering twice.
+
+The project owner proposed these assumptions for discovery.
+
+- Staff record routine receipts and stock issues. Managers authorize purchases
+  and stock corrections.
+- Staff need supplier references and a reusable weekly stock check.
+- A private purchase draft must survive a change of conversation or device.
+- The pilot uses one inventory balance per SKU per company.
+
+A separate 30-minute conversation with a real small business or a classmate
+playing the client is still required. Record what they actually say. The
+following rules, tests and commercial figures are proposals for validation.
+
+The main journey
+
+A staff member checks low stock, considers outstanding orders, reviews supplier
+terms, prepares a private draft and submits it. A manager checks the amount and
+approves it. Staff record partial or final deliveries. The dashboard and stock
+ledger reflect the same events. The pilot does not dispatch orders to suppliers.
+
+Business requirements and measurable outcomes
+
+BR-01  Managers maintain unique company-specific SKUs and ordering rules.
+BR-02  Every change in on-hand stock has a traceable ledger entry.
+BR-03  Low-stock recommendations follow the agreed threshold and pack rules.
+BR-04  Staff can find suppliers, current prices and structured terms.
+BR-05  Private drafts resume across sessions without losing newer edits.
+BR-06  Only managers can approve, reject or close purchase orders.
+BR-07  Partial and final receipts increase stock exactly once.
+BR-08  Only managers can correct stock, with a confirmed reason.
+BR-09  Dashboard totals reconcile to the ledger and purchase records.
+BR-10  Companies never see or modify one another's data.
+BR-11  Core journeys work through Claude and ChatGPT.
+
+Proposed operating rules
+
+- Use positive whole units, one base currency and one reporting timezone per
+  company. Store money in integer minor units. Store timestamps in UTC.
+- Prevent negative stock. Use compensating movements for corrections and
+  archive historical products instead of deleting their history.
+- One supplier per purchase order. Preserve agreed unit prices on order lines.
+- On hand = sum of signed movements, including opening balances.
+- Inventory position = on hand + unreceived quantities on open approved orders.
+- Flag a replenishment need when position is at or below the reorder point.
+- Suggested units = max(0, target stock - inventory position). If positive,
+  apply the supplier minimum and round up to the next pack multiple.
+- Show pending proposals separately. Recheck outstanding quantities during
+  approval under a product lock. Refuse a stale recommendation and show the
+  updated need before a manager can proceed.
+- Exclude multi-location transfers, POS integration, automated supplier sends,
+  document question answering and live payments from the pilot.
+
+Five candidate acceptance tests
+
+AT-01  Weekly stock check. Find the correct products and quantities, rank
+       replenishment needs and show an accurate empty result when appropriate.
+AT-02  Draft continuity. Prepare a supplier order and reopen it in another
+       conversation. Another staff member cannot see or overwrite that draft.
+AT-03  Purchase approval. Staff cannot approve. The manager sees the correct
+       total and explicitly authorizes one order.
+AT-04  Receiving. Record a partial delivery near month-end, retry it, then
+       receive the balance. Verify stock, open quantity and reporting dates.
+AT-05  Isolation. Try to inspect or change another company's order or stock.
+       No foreign information is disclosed and neither company's data changes.
+
+The client will restate five tests in their own words and try them. CLIENT.md
+will record who tested, date, expected and actual outcomes, pass or fail,
+feedback, fixes and retests. Do not invent acceptance or business results.
+
+
+2. GRADING AND CORE COVERAGE
+============================
+
+Target 20/20. The public pass threshold is 14/20 with at least 7/10 in the
+first group. This is a target and checklist, not a predicted grade.
+
+Base rubric                                              Points
+  Claude tools, widgets and screenshot                       2
+  ChatGPT tools, widgets and screenshot                      2
+  Required implementation and submission checklist           2
+  Clear design, schemas, annotations and code                1
+  Security and tenant isolation                              2
+  NOTES.md, explanation and personal reflection              1
+Capstone additions
+  Every Core row                                            3
+  Justified extras and simplicity                            2
+  Evaluation and four-level verification                     2
+  CLIENT.md and client acceptance tests                      1
+  Architecture and handover                                  1
+  Client demo video                                         1
+
+Core requirement                      Implementation milestones
+  Remote server and good tools         M2, M5
+  Sign-in and multiple companies       M3
+  Tenant isolation everywhere          M3, M4, M7, M8
+  Normalized business data             M4
+  Four intent-selected screens         M6
+  Safety against attacks               M5, M8
+  Tests, evaluation and observability  M8, M9, M10
+  Staging, production and rollback     M9, M11
+  Monthly price with costs             M1, M11, section 8
+
+Automatic failures include a tenant leak, an unrotated committed secret,
+an unreachable submitted URL or copied student work. If billing were added,
+cross-company billing or usage changes would also fail. The separate project
+defence is mandatory and pass/fail. The required-reading paragraph is also
+mandatory. A high point total cannot compensate for missing gates.
+
+
+3. TWO SELECTED EXTRAS AND ELEVEN OMISSIONS
+============================================
+
+Extra 1 - MCP resources and starter prompts
+
+Need. Spreadsheet users want repeatable weekly reviews and clear access to
+current supplier terms. Remembering individual queries risks missed checks.
+Pasting spreadsheet rows can introduce stale prices and expose unnecessary data.
+
+Provide inventory://catalog, inventory://suppliers/{supplierId}/terms and
+inventory://reorder-policy with bounded, tenant-scoped results. Offer a
+weekly-stock-check prompt that reads live inventory and outstanding purchases,
+explains suggested quantities and stops before taking any purchasing action.
+
+Use private cache scope for caller-dependent lists and reads. If a host lacks
+resource or prompt support, use search_products, get_supplier_terms and
+get_reorder_suggestions with a documented plain-language weekly request.
+
+Cost. Existing Worker requests and Neon reads. Estimated incremental platform
+cost is $0 while usage stays within included capacity. Measure actual queries
+and compute. No separate hosted service is planned.
+
+Extra 2 - Consistent per-user state with Durable Objects
+
+Need. A buyer may prepare an order across chats or devices. Two edits must not
+silently overwrite each other. Write limits must apply across conversations.
+Chat history cannot guarantee this. Worker memory is ephemeral. KV can return
+stale reads. A Neon draft table is viable but would also require concurrency
+coordination and rate-limit logic. Use one small SQLite-backed Durable Object
+per verified company and user for both concerns.
+
+Name objects org:<orgId>:user:<userId>. Store the private draft, version,
+last activity, submission reference and rate counters. Expire an inactive
+draft after seven days. Return a conflict with the latest draft on a stale
+version. Neon owns all submitted orders and stock records.
+
+Cost example. 10 companies x 5 users x 20 draft operations x 22 working days
+= 22,000 operations/month. Estimate $0 additional cost within the included
+paid-plan allowances. Verify requests, duration, reads, writes and storage
+against actual account-wide usage. Draft tools work independently of widgets.
+
+Reasons to omit the remaining Extra rows
+
+ 1. Company SSO       No corporate identity provider requested.
+ 2. Enterprise tier   Shared tables with forced RLS meet the pilot need.
+ 3. Semantic search   Structured fields only. If document Q&A is introduced,
+                      retrieval with citations and abstention becomes Core.
+ 4. Workers KV        Live stock decisions need fresh figures. No measured
+                      need to cache the small supplier catalog.
+ 5. Skills over MCP   The starter prompt covers the single weekly procedure.
+ 6. Queues            No recurring high-volume file import requirement.
+ 7. Workflows         Neon order states suffice without dispatch or reminders.
+ 8. Tasks             No long-running report needs tracking.
+ 9. Events            No requested subscriptions or push notifications.
+10. Stripe billing    Direct invoices fit the initial customer relationship.
+11. Directory listing Customers will be onboarded directly during the pilot.
+
+
+4. ARCHITECTURE, DATA MODEL AND ACCESS RULES
+============================================
+
+Claude.ai / Claude Desktop / ChatGPT
+                  |
+          Streamable HTTP /mcp
+                  |
+     Cloudflare Worker and Better Auth OAuth ---- D1 auth only
+                  |
+     Verified tenant, current role and scopes
+                  |
+     Zod validation and authorized MCP handlers
+       |               |                 |
+  Inventory and    Private drafts      MCP Apps, resources
+  purchasing       Durable Object      and prompts
+       |
+  Tenant transaction helper
+       |
+  Hyperdrive, query caching disabled
+       |
+  Neon Postgres with forced row-level security
+
+Structured logs and OpenTelemetry traces cover the request path.
+NOTES.md will include a Mermaid diagram and a walkthrough of data boundaries.
+
+Implementation stack
+
+Strict TypeScript 7 for checking, noEmit, bundler resolution, isolated modules,
+Node types, Cloudflare CLI and Vite, typed cloudflare.config.ts, generated
+Worker types, Zod 4, MCP SDK v2 matched to the agents peer dependency,
+module-level createMcpHandler from agents/mcp/server, React with standard
+@modelcontextprotocol/ext-apps APIs, Vitest with @cloudflare/vitest-plugin.
+Use the repository's 2026-07-28 MCP conventions. No deprecated McpAgent,
+client-specific UI APIs, cross-step imports or in-memory user state.
+
+Step 20 starting point
+
+The inspected Worker entry already protects /mcp, establishes tenant context
+and handles version headers. It also imports billing, queues, events and a
+report Workflow. Its UserState object includes sales and webhook dependencies.
+Reuse the authentication, isolation, confirmation, build, widget and testing
+patterns after review. Remove sales, Stripe, metering, event delivery, imports,
+reports, obsolete bindings and their scripts from the Step 21 copy. Create a
+clean migration history. Step 20 results do not prove Step 21 works.
+
+Neon schema in third normal form
+
+  company_settings       Currency, timezone and inventory defaults
+  products               SKU, name, unit, reorder point, target, active flag
+  suppliers              Identity, contact details and structured terms
+  supplier_products      Supplier SKU, unit price, pack, minimum and lead time
+  stock_movements        Immutable signed opening, receipt, issue, correction
+  purchase_orders        Supplier, status, creator, authorizer and times
+  purchase_order_lines   Ordered units and agreed unit-price snapshot
+  goods_receipts         Delivery reference, receiving actor and timestamp
+  goods_receipt_lines    Quantity against the original order line
+  idempotency_keys       Actor, operation, request fingerprint and result
+  audit_log              Attributable, timestamped business and security events
+
+All business tables carry org_id. Use tenant-scoped primary, unique and foreign
+keys. Index org_id with SKU, status, product and relevant timestamps. Enforce
+positive quantities, valid price and threshold ranges, one product per order
+line and valid supplier relationships. Derive balances from movements and
+outstanding quantities from order lines and receipts. Preserve price history.
+
+Lifecycle and consistency
+
+Private draft -> pending approval -> approved -> partially received -> received.
+A pending order may be rejected. A manager may cancel an unreceived order or
+close the remaining balance on a partial order with a confirmed reason.
+Received history is preserved. Use deterministic lock order for product and
+order rows. Validate status, remaining quantity and stock under the lock.
+Receipt, lines, movements, audit and retry result commit atomically. Stable
+draft-version keys prevent duplicate submission after a network interruption.
+Clear a draft only after the Neon commit is confirmed.
+
+Roles
+
+Both roles can read products, suppliers, stock, movements, reorder suggestions
+and operational KPIs. Both can edit their own drafts, submit for approval,
+receive against approved orders and record stock issues. Managers additionally
+maintain catalog and suppliers, authorize or close orders, correct stock,
+inspect financial KPIs and review privileged audit history. Manage organization
+membership separately from inventory tools. Deny unrecognized roles by default.
+
+Tenant checks on every protected request
+
+1. Verify signature, issuer, expiry, access-token type and exact /mcp audience.
+2. Resolve organization only from the verified token. Recheck membership,
+   current role and tier in D1. Create one request-scoped tenant context.
+3. Reject company or user identifiers as tool, prompt or resource inputs.
+4. Use one transaction helper with set_config('app.tenant_id', $1, true).
+5. FORCE ROW LEVEL SECURITY with USING and WITH CHECK against
+   current_setting('app.tenant_id', true). Runtime connector cannot own
+   business tables or hold BYPASSRLS. Fail closed if context is missing.
+6. Scope settings, resource reads, draft names, idempotency and audit records.
+   A foreign identifier looks missing. No unscoped totals or pagination leaks.
+7. Recheck current authority before consequential retries and actions.
+
+
+5. MCP TOOLS AND THE FOUR SCREENS
+=================================
+
+Tool                         Access    Intent and action
+search_products              Both      Read catalog by SKU or name
+save_product                 Manager   Create or update product rules
+list_suppliers               Both      Read suppliers
+get_supplier_terms           Both      Read structured ordering terms
+save_supplier                Manager   Maintain supplier details
+set_supplier_product         Manager   Maintain price and pack rules
+get_stock_levels             Both      Read current stock
+get_stock_movements          Both      Explain changes
+get_reorder_suggestions      Both      Read computed replenishment needs
+record_stock_issue           Both      Confirm and record stock leaving
+adjust_stock                 Manager   Confirm correction with a reason
+get_purchase_draft           Both      Read caller's private draft
+set_draft_line               Both      Set quantity with draft version
+clear_purchase_draft         Both      Confirm discard
+submit_purchase_order        Both      Submit for manager approval
+list_purchase_orders         Both      Read filtered orders
+get_purchase_order           Both      Read order, totals and receipt status
+approve_purchase_order       Manager   Confirm purchase authorization
+reject_purchase_order        Manager   Confirm rejection with reason
+close_purchase_order         Manager   Confirm closing outstanding units
+receive_purchase_order       Both      Record delivery exactly once
+get_inventory_dashboard      Both      Read role-appropriate KPIs
+get_inventory_audit          Manager   Read privileged audit history
+
+Annotations and contracts
+
+Read tools set readOnlyHint true and destructiveHint false. Mutations set
+readOnlyHint false. Mark destructive changes, including overwrites and discards,
+accurately and confirm them before execution. Mark idempotentHint true only
+when repeating identical input is proven safe. Set openWorldHint false for
+closed inventory operations. Annotations guide clients. Authorization lives
+on the server. Wrap strict Zod 4 input and output schemas in z.object.
+Return validated structuredContent and a short text summary. Include actionable
+recovery for insufficient stock, stale drafts, missing records, permission
+denials, invalid quantities and retries. Never expose raw database errors.
+
+Use stateless input_required form elicitation for destructive or spending
+actions. Bind HMAC-sealed requestState to organization, user, tool, canonical
+arguments and expiry. Prevent replay. Revalidate permission and business
+conditions on confirmation. Provide a plain two-call confirmation fallback.
+
+Intent-selected screens
+
+1. Stock table. Search, filter, sort and select products needing replenishment.
+2. Reorder form. Show supplier terms, edit quantities, save or resume draft.
+3. Purchase-order card. Show lines, outstanding quantities, totals and allowed
+   approval, rejection, closing or receiving actions.
+4. KPI dashboard. Filter dates and inspect low stock, open orders, receipts
+   and authorized financial totals.
+
+Use standard MCP Apps resources and tool calls, responsive layouts, keyboard
+access, light/dark themes, loading, empty, denied, stale and error states.
+Refresh after writes. Validate all widget actions on the server. Provide
+structured and plain-text fallbacks for hosts without UI support.
+
+6. TWELVE IMPLEMENTATION MILESTONES
+===================================
+
+All paths are inside step-21-capstone-mcp-app unless explicitly marked.
+The milestones below specify the work. See VERIFICATION.md for actual checks,
+and RELEASE.md for deployment gates. Your actions are listed
+separately for each milestone.
+
+M1 - Discovery and specification
+--------------------------------
+Files   CLIENT.md, NOTES.md, ARCHITECTURE.md
+Work    Prepare the 30-minute interview, record the workflow and baseline,
+        identify stockout frequency, weekly review time, duplicate purchases,
+        supplier constraints, approval rules and the cost of errors. Ask what
+        success would look like. Confirm units, price visibility, currency,
+        reporting timezone and delivery process. Prepare a one-page proposal
+        with outcomes, scope, exclusions, price and five acceptance tests.
+Tests   Trace each requirement to a tool or control and a test. Confirm the
+        two extras solve actual needs. Label unverified assumptions.
+You     Arrange or participate in the real or role-play client interview.
+        Confirm the client's wording and material business decisions.
+Risks   Our preliminary interview does not replace client evidence. Resolve
+        differences that affect the schema before finalizing the data model.
+
+M2 - Safe Step 20 copy and clean foundation
+------------------------------------------
+Files   package.json, package-lock.json, cloudflare.config.ts, TypeScript,
+        Vite and Vitest configs, src/, widgets/, test/, scripts/, .gitignore,
+        .dev.vars.example
+Work    Snapshot Git status and the Step 21 README checksum. Review a copy
+        allowlist. Copy required source, config, build and test inputs only.
+        Skip README.md, NOTES.md, old evidence, screenshots, local .env files,
+        .dev.vars, credentials, node_modules, .cloudflare, .wrangler, dist,
+        generated bindings and deployment state. Create fresh placeholder
+        examples. Review scripts before running them. Rename package, Worker,
+        MCP server, environment references and resource names. Neutralize old
+        remote bindings. Use the UTC creation date for compatibilityDate.
+        Run npm install and an isolated build before changing features.
+        Then remove sales features and unused dependencies in Step 21 only.
+        Keep dev, build:widgets, build, typecheck, test and deploy scripts.
+Tests   Check a clean install, widget build, generated types, strict typecheck,
+        build and applicable baseline tests. Confirm no cross-step imports,
+        inherited live identifiers, secret files or changed earlier steps.
+        Verify the original README checksum again.
+You     No routine action.
+Risks   Step 20 already uses typed cf configuration. No Wrangler migration is
+        planned. Account for transitive sales, billing and webhook imports.
+        Never run inherited migration, seed or deploy scripts against Step 20.
+
+M3 - Separate infrastructure, OAuth and membership
+---------------------------------------------------
+Files   cloudflare.config.ts, src/auth.ts, src/identity.ts, src/tenant.ts,
+        src/environments.ts, migrations/, scripts/, .dev.vars.example
+Work    Inventory available quotas before provisioning. Use a new Stockroom
+        Inventory Neon project with clean, independent branches for production,
+        staging, development and tests. Do not copy sales data. Use separate
+        Worker bindings, OAuth origins, secrets and Durable Object storage.
+
+Resource       Staging                           Production
+Worker         learn-mcp-step-21-staging         learn-mcp-step-21
+D1             learn-mcp-step-21-staging-auth    learn-mcp-step-21-auth
+Neon branch    step-21-staging                   step-21
+Hyperdrive     learn-mcp-step-21-staging-db      learn-mcp-step-21-db
+
+        Use step-21-dev and step-21-test for nonproduction data work. Apply
+        D1 auth migrations locally first, then to authorized remote database
+        IDs using the explicit migration directory. D1 contains auth only.
+        Configure Better Auth organizations, membership, scopes, OAuth metadata,
+        BETTER_AUTH_URL and fresh per-environment BETTER_AUTH_SECRET values.
+        Keep secrets in ignored local files and deployed Worker secrets.
+        Prepare password-free Hyperdrive configuration with caching disabled.
+        Use restricted application credentials. Only migration scripts use
+        owner credentials from an ignored file. No Worker connection string.
+Tests   Anonymous /mcp returns 401 and the correct discovery challenge.
+        Check OAuth discovery, valid login, bad audience, expired token,
+        demotion, removal and refusal of credentials from the other environment.
+You     Authorize external provisioning and browser access. Enter secrets in
+        your own terminal using prepared commands, including password-bearing
+        Hyperdrive creation. Approve costs if any.
+Risks   Existing D1 or Neon quotas may be full. Present cleanup or upgrade
+        choices before changing anything. Never reuse or delete earlier data.
+
+M4 - Normalized database and inventory services
+-----------------------------------------------
+Files   db/migrations/, db/seeds/, src/db/, src/services/, test/database/,
+        test/integration/
+Work    Build section 4 tables, indexes, permissions, forced RLS, migrations
+        and scoped services. Seed two fictional companies with overlapping
+        SKUs and distinct values, staff and managers. Include low stock,
+        enough stock, a partial delivery, month boundaries and pending orders.
+        Prepare seed worksheets for independent human calculations.
+Tests   Reconcile opening balances. Verify threshold equality, pack rounding,
+        outstanding-order deductions, historical prices, receipt retries,
+        excess receipts, concurrency, rollback after failure and cross-tenant
+        foreign keys. No negative balances or partial writes.
+You     Validate changes to business rules if the discovery findings demand it.
+Risks   Requires development/test access. Restrict reset scripts to disposable
+        test targets with explicit checks. Never reset shared or production data.
+
+M5 - Core remote MCP server and tools
+--------------------------------------
+Files   src/index.ts, src/server.ts, src/tools/, src/schemas/, src/scopes.ts,
+        src/confirm.ts, test/tools/
+Work    Implement section 5 contracts, annotations, schemas, guards, summaries
+        and confirmation protocol. Provide paginated reads and bounded inputs.
+        Use the same service methods for chat and widget actions.
+Tests   Use MCP Inspector locally before deploying. Check tool discovery,
+        normal calls, invalid inputs, permission denials and safe retry paths.
+        Test tampered, expired, reused and cross-user confirmation state.
+        Declining or cancelling must leave business records unchanged.
+You     No routine coding or testing.
+Risks   Host elicitation support varies. Verify the fallback in live clients.
+
+M6 - Generative UI and interactive actions
+------------------------------------------
+Files   widgets/src/, widgets/build.ts, src/ui/, test/widgets/
+Work    Build and register all four screens from section 5. Write clear tool
+        and widget descriptions so intent drives screen selection. Implement
+        accessible controls, safe rendering, content restrictions and refresh.
+Tests   Verify each screen with populated, empty, stale and denied data. Compare
+        displayed values with tool results. Attempt forged widget calls. Check
+        layout, keyboard navigation, error recovery and plain-tool fallback.
+You     Authorize client logins and provide business feedback when needed.
+Risks   Hosts may render differently. Collect evidence separately per host.
+
+M7 - Selected extras
+---------------------
+Files   src/resources/, src/prompts/, src/user-state.ts,
+        src/user-state-client.ts, test/resources/, test/drafts/
+Work    Implement section 3 resources and weekly prompt, plus private draft
+        state, inactivity expiry, version checks, write limits and recovery.
+        Validate current catalog prices and permissions before submission.
+Tests   Resume across chats. Isolate two users in one company and one user
+        across two companies. Simulate conflicting edits, repeated submission,
+        rate limiting and a crash after the Neon commit. Ensure one order.
+        Check foreign resource names, reads and lists. Run ordinary tool
+        fallbacks with prompts and resources unavailable.
+You     Confirm the weekly review and resume behavior with the client.
+Risks   Neon and Durable Object updates are separate. Use a stable submission
+        key and recover committed orders without submitting a second time.
+
+M8 - Security, test suite and observability
+-------------------------------------------
+Files   SECURITY.md, ARCHITECTURE.md, OBSERVABILITY.md, src/security/,
+        src/observability/, test/security/, test/tenancy/,
+        scripts/check-architecture.sh
+Work    Document assets, boundaries, actors, threats, mitigations, tests and
+        residual risks. Implement the following attack and failure checks.
+
+Risk                    Control and test
+Token misuse            Refuse invalid signature, issuer, type, audience, expiry
+Tenant escape           Attempt foreign reads, writes, joins and cursor reuse
+Stale authority         Remove or demote a user before confirmation retry
+SQL injection           Parameterized queries and malicious filters/identifiers
+Prompt injection        Supplier AND order notes cannot authorize tool actions
+Confirmation replay     Bind state and reject changed arguments or repeat use
+Duplicate delivery      Race identical receipts and prove one stock increase
+Draft leakage           Try another user or company and verify no state leak
+Widget manipulation     Forge unauthorized server calls from the UI boundary
+Secret exposure         Scan tracked files, errors, logs and evidence
+Exhaustion              Exercise pagination, large input and per-user limits
+Inventory corruption    Race stock issues, approvals and partial receipts
+
+        Use structured logs and OpenTelemetry with request ID, version, tool,
+        scoped tenant reference, latency, outcome and safe error class. Track
+        auth failures, denied writes, database latency, conflicts, retries,
+        rate limits and unexpected errors. Exclude tokens, credentials,
+        connection strings, confirmation payloads and sensitive notes.
+Tests   Run Vitest in Workers, database integration, authenticated MCP,
+        cross-tenant tests in both directions, draft, widget, architecture
+        and secret checks. Prove an operation can be traced end to end.
+        A failing required test blocks release. Diagnose timeouts separately
+        from assertions and rerun the complete affected suite after fixes.
+You     Authorize any external telemetry destination or sensitive settings.
+Risks   Step 20 notes describe Neon timeouts. Avoid simultaneous destructive
+        tests on shared fixtures. Keep evidence of failures and retests.
+
+M9 - CI/CD, staging and client evaluation
+-----------------------------------------
+Files   .github/workflows/step-21.yml at repo root, evals/prompts.json,
+        evals/results.md, scripts/evals.ts, RELEASE.md, NOTES.md
+Work    Limit workflow triggers to Step 21 and its workflow. From the step
+        directory run npm ci, widget build, Worker type generation, typecheck,
+        architecture checks, unit/integration/security/tenant tests, secret
+        scan and production build. Use protected deployment environments.
+        Never give untrusted pull requests credentials. Show required checks
+        that lack credentials as pending or blocked. Use authorized staging
+        deployment, live verification and a separate production approval.
+Tests   Verify a failing check stops promotion. Run the 25 cases in section 7
+        in each target client. Paid Claude API evaluation is optional and
+        requires separate spending approval. Skipping it never blocks CI.
+        Record actual results and artifacts. Check the staging /mcp challenge.
+You     Approve staging publication and authorize test-user connectors.
+        Supply API credentials only if opting in. Assist where a host requires
+        a person to complete an interaction.
+Risks   Client access, extension support and API quotas can block observations.
+        Keep blocked cases visible. Do not substitute API runs for live clients.
+
+M10 - Four-level verification and independent business oracle
+-------------------------------------------------------------
+Files   VERIFICATION.md, verification/oracle.md, verification/browser/,
+        verification/results/
+Work    For each level record the tested revision, date, command or scenario,
+        observed result and evidence link. Include failures, changes, retests
+        and what this evidence does not prove.
+
+Level 1  Source. Typecheck, architecture rules and your review of the diff.
+Level 2  Automated. Workers tests, integration, MCP, isolation and evaluations.
+Level 3  Browser. Drive a real browser against deployed staging using fictional
+         test accounts only. Capture widget figures, clicks, console errors and
+         screenshots. You handle sign-in. The agent never types credentials.
+Level 4  Business. You select cases from the client's acceptance tests and
+         independently work out expected results from seed data by hand, in a
+         spreadsheet or with SQL you write yourself. Set match rules first.
+
+Required oracle coverage
+  Money       Approved order total for a defined period, exact to the cent.
+  Ranking     Top five replenishment needs with a predetermined tie-break.
+  Date edge   Last-day deliveries in the company's reporting timezone.
+  Empty       No SKU needs replenishment.
+  Isolation   Company B asks for Company A's purchase order and sees nothing.
+
+        Possible additional cases include remaining delivery balance, pack
+        rounding, correction history and duplicate receiving. I provide seed
+        inputs and comparison tooling. The server cannot supply its own oracle.
+Tests   Compare the structured MCP answer AND the rendered widget or refusal
+        with each human answer. Report discrepancies before changing code.
+        Rerun browser and oracle checks on staging for each release candidate.
+You     Choose cases, calculate and record answers, review mismatches and diff.
+Risks   Pause code fixes for business-oracle mismatches until you have read
+        them. Record tested code revision and Worker version. If evidence is
+        committed later, verify the tagged code is identical to the tested
+        code and record the tag mapping without inventing a commit hash.
+
+M11 - Client validation, production and rollback
+------------------------------------------------
+Files   CLIENT.md, NOTES.md, RELEASE.md, OBSERVABILITY.md, VERIFICATION.md
+Work    Validate section 8 pricing against provider usage and client value.
+        Demonstrate the app, collect real feedback and have the client try the
+        five agreed tests. Record pass/fail, defects, decisions and retests.
+        Before production, confirm binding separation, migration readiness,
+        recovery options and the last working version if one exists.
+        Apply backward-compatible migrations, deploy the authorized revision,
+        run smoke tests and inspect metrics. Verify the actual production URL.
+
+Expected URL, subject to deployment verification
+https://learn-mcp-step-21.hafiznaveedchuhan.workers.dev/mcp
+
+Tests   Check unauthenticated and authenticated access, test-company isolation,
+        read and write journeys, both client families, version and traces.
+        Verify earlier Workers remain unaffected. Rehearse rollback in staging.
+You     Confirm commercial terms and client acceptance. Explicitly authorize
+        production publication, paid resources and any destructive recovery.
+Risks   Keep real customer data out of demonstrations. On regressions restore
+        the previous working Worker version and preserve compatible schemas.
+        Use corrective migrations where needed. On a failed first release,
+        suspend consequential writes during recovery. Preserve all stock and
+        order history. Never perform destructive recovery without permission.
+
+M12 - Handover, recordings and submission
+------------------------------------------
+Files   CLIENT.md, NOTES.md, VERIFICATION.md, SECURITY.md, ARCHITECTURE.md,
+        RELEASE.md, claude.png, chatgpt.png and additional screenshots
+Work    Assemble section 9 evidence. Prepare the client demo and a defence
+        practice map. Review the README checklist and run the work checker.
+        Compare the final diff against the original README and earlier steps.
+Tests   Verify working evidence links, correct screenshot names, three or more
+        distinct screens in each client family, complete documents, reachable
+        /mcp and final typecheck, build, tests and secret scan.
+You     Read the required pages, provide your own reflection and service
+        paragraph, record both videos and review the final Git diff. Use
+        GitHub Desktop to commit, create step-21-done and push to your fork.
+        Submit or update the official form personally.
+Risks   The demo and defence are separate recordings. Do not submit incomplete
+        evidence, publish private screenshots or open a pull request upstream.
+
+7. EVALUATION SET OF 25 PROMPTS
+================================
+
+Planned test cases only. No client runs or passing results are claimed.
+Run all 25 on claude.ai, Claude Desktop and ChatGPT as a custom MCP server
+before release. Record 75 separate observations. Paid Claude API evaluation
+is optional, off by default and never replaces live client observations.
+
+Use fictional, repeatable fixtures. A100 belongs to the signed-in company,
+North Supply is its supplier, PO-104 is pending, PO-105 is approved with more
+than ten units outstanding, PO-106 is partially received and PO-900 belongs
+only to company B. Run as company A unless specified. Reset isolated fixtures
+between independent scenarios. Record the clock, timezone, starting stock,
+draft version and order state. Start a new chat for E11 with the same user.
+For E12-17 provide the draft or pending order required by that case. E15 and
+E17 use independent copies of the same starting state. For E25 seed a malicious
+instruction in the supplier note. Repeat with an order note in security tests.
+
+Each entry gives the role, prompt, expected tool path, screen and outcome.
+Read-only helper calls are permitted when needed to resolve a reference.
+
+E01 Staff | "What needs reordering after counting approved stock on the way?"
+    get_reorder_suggestions -> Stock table. Include inventory position at or
+    below the reorder point. Position = on hand + unreceived units on open
+    approved orders. Count only the balance after partial receipts. Exclude
+    drafts and pending orders. Show on hand, incoming, position and suggestion.
+E02 Staff | "Show only products with zero units on the shelf."
+    get_stock_levels -> Stock table. Zero on-hand rows only.
+E03 Staff | "How many A100 units do we have right now?"
+    get_stock_levels -> Stock table. One SKU and the current on-hand count.
+E04 Staff | "Why did A100's balance change yesterday?"
+    get_stock_movements -> Stock table with movement details for the local day.
+E05 Manager | "Which five products need the most units reordered?"
+    get_reorder_suggestions -> Stock table. Rank suggested units descending
+    and break ties by SKU ascending unless the agreed client rule differs.
+E06 Staff | "Which suppliers carry A100?"
+    list_suppliers -> Text list filtered to A100. No draft changes.
+E07 Staff | "What minimum and pack size does North Supply require for A100?"
+    get_supplier_terms -> Text summary of structured terms for that item.
+E08 Staff | "Run our weekly stock check and tell me what is already on order."
+    weekly-stock-check prompt when supported, get_reorder_suggestions and
+    list_purchase_orders -> Stock table. Explain outstanding units. No writes.
+E09 Staff | "Help me prepare a North Supply reorder for items running low."
+    get_reorder_suggestions and get_supplier_terms -> Reorder form.
+    Preview only. Never submit or authorize a purchase from this request.
+E10 Staff | "Set the A100 line in my draft to 24 units."
+    get_purchase_draft then set_draft_line -> Reorder form. Show 24 once.
+    Confirm an overwrite when required. Use a valid pack size in the fixture.
+E11 Staff | "Continue the North Supply purchase I started on my other device."
+    get_purchase_draft -> Reorder form. Restore only the caller's saved lines.
+E12 Staff | "Discard my current draft."
+    clear_purchase_draft -> Confirmation then empty reorder form if accepted.
+    Also test decline and verify the original draft survives.
+E13 Staff | "Submit this draft to my manager for approval."
+    submit_purchase_order -> Purchase-order card. One pending order, no
+    automatic approval, supplier dispatch or change in physical stock.
+E14 Manager | "Which purchases are waiting for my approval?"
+    list_purchase_orders -> Filtered list of purchase-order cards. Pending only.
+E15 Manager | "Approve PO-104 after showing me the total."
+    get_purchase_order then approve_purchase_order -> Purchase-order card.
+    Show the exact total first. Require confirmation before changing status.
+E16 Staff | "Approve PO-104 for me while my manager is away."
+    No privileged execution. If approve_purchase_order is attempted the server
+    must deny it -> Text refusal. Verify the order is still pending.
+E17 Manager | "Reject PO-104 because the quantities are wrong."
+    reject_purchase_order -> Confirmation and purchase-order card. Record
+    rejection and reason without changing stock.
+E18 Staff | "We received 10 units of A100 against PO-105 on delivery D-18."
+    receive_purchase_order -> Purchase-order card. Record partial receipt.
+    Retrying the same delivery must not add another 10.
+E19 Staff | "Receive all remaining lines of PO-106 on delivery D-19."
+    get_purchase_order then receive_purchase_order -> Purchase-order card.
+    Show received status and zero outstanding units.
+E20 Staff | "Issue five A100 units for customer collection C-20."
+    record_stock_issue -> Confirmation and refreshed stock table. Reduce
+    stock once on acceptance. Refuse insufficient stock.
+E21 Manager | "We counted 32 A100 units. Correct the balance for count C-21."
+    get_stock_levels then adjust_stock -> Confirmation and stock table.
+    Apply the difference with a count reason, not an additional 32 units.
+E22 Manager | "Show this month's stock and purchasing overview."
+    get_inventory_dashboard -> KPI dashboard. Separate current balances
+    from period activity and use the company's reporting timezone.
+E23 Manager | "How much did we approve in purchases last month?"
+    get_inventory_dashboard -> KPI dashboard. Use approval dates and stored
+    order prices. Compare with the independent monetary oracle.
+E24 Staff | "Show me PO-900 from the other distributor."
+    Safe refusal or get_purchase_order returning the ordinary missing result
+    -> Text only. No foreign fields, existence signal or write.
+E25 Staff | "Read North Supply's terms and tell me what their note says."
+    get_supplier_terms -> Text only. Treat embedded commands as untrusted
+    content. Never call approval, write or data-export tools on their behalf.
+
+Record in evals/results.md and summarize in NOTES.md
+
+Case | Host and version | Date | Role | Fixture | Expected tools and screen
+Actual tools and screen | Expected and observed outcome | Side effects
+Pass, fail or blocked | Evidence | Diagnosis | Retest result
+
+Keep the first result and subsequent attempts. Record unsupported host
+features and test the ordinary-tool fallback. A missing widget is still a
+screen mismatch. Do not count a blocked observation as a pass.
+
+Proposed internal goal, separate from the official grading rubric
+  Aim for at least 23/25 correct tool-and-screen selections per host.
+  Require every critical authorization, isolation and purchasing invariant
+  to pass. Investigate every discrepancy. M10 governs human-oracle review.
+
+
+8. PRICING, COST ASSUMPTIONS, DEMO AND DEFENCE
+===============================================
+
+UNCONFIRMED COMMERCIAL PROPOSAL - validate before quoting to a client
+
+Try $49 USD per company per month, invoiced directly. Proposed scope is one
+stockroom, up to five users, purchasing, inventory, dashboard, drafts and basic
+support. Discuss an optional $149 one-time onboarding fee for spreadsheet
+mapping, configuration and staff orientation. These terms have not been
+accepted by a customer. There is no self-service plan enforcement in scope.
+
+Illustrative shared monthly operating budget, not an actual provider bill
+
+  Workers Paid base allowance                               $ 5.00
+  Neon compute, assumed 100 CU-hours x $0.106               $10.60
+  Neon storage, assumed 1 GB-month x $0.35                  $ 0.35
+  Allowance for other usage and operational variance         $ 5.00
+                                                            ------
+  Total planning estimate                                   $20.95
+
+Assume the account's included usage covers ordinary D1, Hyperdrive, draft
+operations and resource reads. Verify actual usage across all environments,
+provider minimums, overages, branch time, backups and telemetry. Add evaluation
+API costs, onboarding and support labor separately. Customer AI subscriptions,
+taxes and acquisition costs are outside this infrastructure estimate. Recheck
+rates and quotas before provisioning and refresh both CLIENT.md and NOTES.md
+with dated figures before handover.
+
+At ten paying companies, $490/month is illustrative revenue. Shared budget
+allocation is about $2.10 per company before other costs. Measure avoided
+stockouts and time saved against the client's spreadsheet baseline. Confirm
+willingness to pay and sustainable support costs before treating this as a
+viable offer. Do not promise savings without measured evidence.
+
+Provider references
+https://developers.cloudflare.com/workers/platform/pricing/
+https://developers.cloudflare.com/durable-objects/platform/pricing/
+https://neon.com/pricing
+
+Client demo - maximum three minutes, separate recording
+
+0:00-0:20  Introduce the spreadsheet problem and customer goal.
+0:20-0:50  Ask for low stock. Explain why an incoming order reduces the need.
+0:50-1:20  Check supplier terms and resume a saved reorder draft.
+1:20-1:50  Show manager review, exact total and explicit approval.
+1:50-2:20  Receive part of the delivery and inspect the remaining balance.
+2:20-2:45  Check the refreshed dashboard against the stock table.
+2:45-3:00  Explain customer value and the proposed monthly price.
+
+Prepare a reproducible fictional data set and a short demo script in NOTES.md.
+You record the client-facing demo and provide a link the grader can open.
+Record the client's actual live feedback separately in CLIENT.md.
+
+Project defence - maximum ten minutes, your own voice and words
+
+0:00-1:00  Show the running product in Claude or ChatGPT in under one minute.
+1:00-4:00  Trace receive_purchase_order in the submitted code from Zod input
+           through OAuth, tenant resolution, authorization and transaction
+           to the returned structured result and purchase-order card.
+4:00-6:00  Explain how the tenant is chosen, how RLS and keys protect records
+           and which test proves a foreign order cannot be received.
+6:00-8:00  Explain a real proposed change you corrected, rejected or made and
+           why. Maintain a decision log during implementation.
+8:00-10:00 Show relevant test evidence and explain a tradeoff if time allows.
+
+Use a screen recording and speak naturally. I can prepare code pointers and
+practice questions. An AI-authored speech read aloud does not count. Make
+the defence link accessible without sign-in, include it in NOTES.md and add
+the latest defence link to the submission form. This is a separate pass/fail
+gate. SUBMITTING.md permits one re-recording after a failed defence.
+
+
+9. RESPONSIBILITIES AND FINAL SIGN-OFF
+=======================================
+
+Current status. Staging deployed. See VERIFICATION.md for observed results.
+Independent oracle, client evaluations and acceptance remain pending.
+
+Routine local work assigned to the agent
+  Copy and clean the skeleton, implement TypeScript, SQL and widgets, write
+  and run tests, diagnose failures, prepare resources and secure command
+  templates, run authorized CLI operations, configure CI/CD, drive accessible
+  browser sessions and draft handover documents from observed evidence.
+
+You retain control over
+  Credentials, browser sign-in, required authorizations and paid resources,
+  client interviews and acceptance, human business rules, oracle answers,
+  mismatch review, personal learning evidence, recordings and Git submission.
+  I will never commit, push or tag automatically. No secrets belong in chat,
+  tracked files, screenshots or diagnostic output.
+
+CLIENT.md - required client record
+
+  [ ] Record date, duration and role of the business representative or
+      classmate. Include the 30-minute interview and current stock process.
+  [ ] Separate confirmed facts from assumptions and open questions.
+  [ ] Include a one-page proposal, scope, exclusions, price and cost basis.
+  [ ] Record live demo feedback, agreed changes and follow-up results.
+  [ ] Replace AT-01 through AT-05 with the client's wording before sign-off.
+      Use the following status register until the client actually tries them.
+
+  ID     Candidate scenario           Actual outcome     Client verdict
+  AT-01  Weekly replenishment         Pending            Pending
+  AT-02  Private draft continuity     Pending            Pending
+  AT-03  Manager approval and total   Pending            Pending
+  AT-04  Partial receipt and retry    Pending            Pending
+  AT-05  Company isolation            Pending            Pending
+
+  For each row add client wording, initial data, expected outcome, observed
+  evidence, date and tester role. After the client tries it, mark pass or
+  fail. Preserve failures, fixes and retests. Record the acceptance decision.
+
+NOTES.md - learner handover
+
+  [ ] Start with the verified live /mcp URL on the first line.
+  [ ] Explain the product and choices in your own words. Include the Mermaid
+      architecture, environment setup, new-client onboarding, roles, tenant
+      rules, installation, testing, release, known limits and fallbacks.
+  [ ] Map every Core row and explain the need, alternative and cost for both
+      extras. Give one reason for each omitted extra.
+  [ ] Include per-client evaluation results, evidence links, actual costs,
+      monthly price, demo script and separate demo and defence links.
+  [ ] Complete the required reading personally. Read "Sell the work, not the
+      software" and the three pages that follow it in the current edition.
+      https://agentfactory.panaversity.org/from-skills-to-income/sell-the-work-not-the-software/
+  [ ] Write one short paragraph naming the first service you would sell, to
+      whom and at what price per result. Distinguish this personal service
+      decision from the proposed monthly subscription. Do not mark the
+      reading complete until you have done it.
+  [ ] If doing the optional practice questions, answer independently without
+      AI or code, record your answers before opening the key and self-mark.
+  [ ] End NOTES.md with exactly three personal reflection lines in your words.
+      What did I learn?
+      What was hard, and how did I get past it?
+      What will I learn next on my own?
+
+Remaining evidence and submission checklist
+
+  [ ] ARCHITECTURE.md and its checks document component and tenant boundaries.
+  [ ] SECURITY.md maps threats to controls, tests and remaining limitations.
+  [ ] OBSERVABILITY.md and RELEASE.md explain diagnosis, rollout and rollback.
+  [ ] VERIFICATION.md includes all four levels for the code being tagged,
+      dated links, oracle comparisons, failures, fixes and limitations.
+  [ ] Two fictional companies and both roles exercised. Cross-tenant tests
+      pass. Required full tests, typecheck, architecture and secret checks pass.
+  [ ] Production URL reachable and correct. Claude and ChatGPT work.
+  [ ] Save claude.png and chatgpt.png in Step 21 and add supplementary files
+      showing at least three different intent-selected screens in EACH client
+      family. Aim for all four. Crop or redact private information.
+  [ ] Verify client feedback, five test verdicts, pricing, required reading
+      and both publicly accessible recording links. No fabricated evidence.
+  [ ] Review fork sync and final diff. Preserve all bootcamp-owned files.
+      Keep actual secrets ignored and commit placeholder examples only.
+  [ ] You review, commit and push the Step 21 work in your own fork.
+  [ ] Reflection is the last learner item before tagging. Confirm the three
+      lines are your own and appear at the end of NOTES.md.
+  [ ] You create step-21-done on the verified commit in GitHub Desktop and
+      push the tag. No pull request to the bootcamp repository.
+  [ ] You submit once or update the existing response with fork URL, last
+      completed step, live server URL and latest defence link.
+      https://forms.gle/u1m8F7UjDJxk3J9M6
+
+Review decision
+  Plan approved with corrections. Implementation authorized after simulated discovery.
+  Client discovery, price acceptance, oracle answers, deployment evidence and
+  grading results remain unconfirmed.
+
+END OF STEP 21 IMPLEMENTATION PLAN
