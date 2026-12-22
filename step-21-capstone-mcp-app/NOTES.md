@@ -22,12 +22,12 @@ Stockroom's next product after the sales assistant (steps 1 to 20). It is an inv
 | Works in ChatGPT | **Done, 2026-12-22**, after the [tool-list fix](VERIFICATION.md#chatgpt-tool-availability-root-cause-and-fix-2026-12-22) | ChatGPT imports all 23 tools (Write 12, Read 11). Four widget screens rendered as Roza (Karachi); eight tool calls in telemetry. [chatgpt.png](chatgpt.png) |
 | Every Core row and two Extras justified | Done | [Core](#core-requirements) and [extras](#extras-and-why) below |
 | Architecture, evals, setup, demo, price | Done | Sections below |
-| `VERIFICATION.md`, four levels | Levels 1–3 done (level 3 in real claude.ai and ChatGPT); level 4 needs my oracle | [VERIFICATION.md](VERIFICATION.md); oracle pending in [verification/oracle.md](verification/oracle.md) |
-| CLIENT.md (discovery, proposal, price, feedback, acceptance) | Simulated discovery and proposal done; feedback and acceptance pending | [CLIENT.md](CLIENT.md) |
+| `VERIFICATION.md`, four levels | **Done, all four levels** (level 3 in real claude.ai and ChatGPT; level 4 oracle from the acceptance tests, matched to the paisa) | [VERIFICATION.md](VERIFICATION.md), [verification/oracle.md](verification/oracle.md) |
+| CLIENT.md (discovery, proposal, price, feedback, acceptance) | **Done:** simulated discovery, proposal and price; FDE-run demo feedback and acceptance results (AT-01 and AT-05 on hosts, AT-02 to AT-04 automated). No external participant | [CLIENT.md](CLIENT.md) |
 | Screenshots `claude.png`, `chatgpt.png` (three screens each) | **Done: six screens each** | [claude.png](claude.png), [chatgpt.png](chatgpt.png); more in [Screenshots](#screenshots). The simulated-host screens in `verification/browser/` are harness evidence only |
 | Demo video (≤ 3 min) | Done | [https://youtu.be/af_PfKuAEdI](https://youtu.be/af_PfKuAEdI) |
 | Project defence (≤ 10 min) | **Done** | [https://youtu.be/GKVZEujRRLE](https://youtu.be/GKVZEujRRLE): intro, live run in Claude and ChatGPT, one request traced file by file through `src/`, the cross-tenant test, the ChatGPT schema change, tests in the terminal |
-| Required reading paragraph | Draft below; mine to confirm after reading | [Required reading](#required-reading-what-i-would-sell-first) |
+| Required reading paragraph | **Done** | [Required reading](#required-reading-what-i-would-sell-first) |
 | Reflection | Done, in my own words | [Reflection](#reflection) |
 | Tag `step-21-done`, form | Tag `step-21-done` pushed with this commit; form updated by me | Git tag `step-21-done` |
 
@@ -193,9 +193,9 @@ The write journey (draft, submit, approval with the exact total, partial receipt
 
 ## Required reading: what I would sell first
 
-> _Draft: confirm or rewrite after reading [Sell the work, not the software](https://agentfactory.panaversity.org/from-skills-to-income/sell-the-work-not-the-software/) and the three pages after it._
->
-> I would sell a finished weekly reorder review, not access to an app, to small wholesalers in Karachi and Lahore who now reconcile Excel and WhatsApp by hand. The result is a reorder list the manager trusts and approves in under 20 minutes. Price: PKR 3,000 per weekly review delivered, or USD 49 a month for a company that runs it itself.
+Read: [Sell the work, not the software](https://agentfactory.panaversity.org/from-skills-to-income/sell-the-work-not-the-software/), [How AI-native firms change whole industries](https://agentfactory.panaversity.org/from-skills-to-income/how-ai-native-firms-change-industries/), [Starting an AI-native services firm](https://agentfactory.panaversity.org/from-skills-to-income/starting-an-ai-native-services-firm/) and [The numbers and the risks](https://agentfactory.panaversity.org/from-skills-to-income/the-numbers-and-the-risks/).
+
+I would sell the finished **weekly reorder review**, not access to the app, first to small tea and grocery wholesalers in Karachi and Lahore who reconcile Excel and WhatsApp by hand today. It is work they already do every week, it ends in one deliverable (an approved purchase list) and it can be checked against their stock records, which is what the book says a first service needs. The outcome contract: the result is a reorder list the manager approves in 20 minutes or less; it is accepted when no line needs correcting; the evidence is the stock movements and audit log; if a line is wrong, I correct it and that review is free. **Price per result:** PKR 3,000 per accepted weekly review, sold as a USD 49 monthly minimum that covers the first four reviews. That way getting faster raises my margin instead of cutting my fee, which is the book's point against hourly billing.
 
 ## My decisions
 

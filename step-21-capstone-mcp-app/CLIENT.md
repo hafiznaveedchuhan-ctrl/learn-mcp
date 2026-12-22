@@ -19,11 +19,11 @@
 
 ## Simulated acceptance cases
 
-- AT-01 - Show which products need reordering after considering approved incoming quantities. Show an empty result when nothing needs replenishment. **Live verdict pending.**
-- AT-02 - Resume my private purchase draft in a new conversation. Another employee must not access or overwrite it. **Live verdict pending.**
-- AT-03 - Staff must not approve purchases. Manager must see the exact total and explicitly confirm approval. **Live verdict pending.**
-- AT-04 - Record a partial delivery near month-end, retry it, then receive the remainder. Stock and reporting dates must remain correct without duplicate movements. **Live verdict pending.**
-- AT-05 - Attempt to read or modify another company's order. No foreign data should be disclosed or changed. **Live verdict pending.**
+- AT-01 - Show which products need reordering after considering approved incoming quantities. Show an empty result when nothing needs replenishment. **FDE-run result, 2026-12-22: pass for the list** (ChatGPT and claude.ai; only A101, 18 units). The empty-list case was not run on a host.
+- AT-02 - Resume my private purchase draft in a new conversation. Another employee must not access or overwrite it. **FDE-run result, 2026-12-22: automated pass only** (the private draft was read on both hosts; stale and foreign writes are rejected in the tests). Not resumed by a second person on a host.
+- AT-03 - Staff must not approve purchases. Manager must see the exact total and explicitly confirm approval. **FDE-run result, 2026-12-22: automated pass only** (staff approval refused, manager confirmed PKR 2,222.10). Both host accounts are managers.
+- AT-04 - Record a partial delivery near month-end, retry it, then receive the remainder. Stock and reporting dates must remain correct without duplicate movements. **FDE-run result, 2026-12-22: automated pass only** (partial receipt, retry and remainder in the staging run). Not posted on a host, to keep the named fixtures.
+- AT-05 - Attempt to read or modify another company's order. No foreign data should be disclosed or changed. **FDE-run result, 2026-12-22: pass** (PO-900 was disclosed only in Lahore; Karachi got no foreign data; the cross-tenant tests pass).
 
 ## Separate real or classmate interview worksheet (unused)
 
@@ -118,11 +118,11 @@ The scenarios below are candidates only. During discovery, capture five tests in
 
 | ID and candidate | Client wording and starting data | Expected outcome to confirm | Actual, date, tester role and evidence | Verdict |
 |---|---|---|---|---|
-| AT-01 Weekly review | Pending | Rank reorders after approved incoming stock, including threshold and empty-result cases. | Pending | Pending |
-| AT-02 Resume draft | Pending | Resume in a new chat. Another user cannot read or replace the draft. | Pending | Pending |
-| AT-03 Approve purchase | Pending | Refuse staff approval. Show the manager an exact total and authorize once after confirmation. | Pending | Pending |
-| AT-04 Receive delivery | Pending | A month-end partial receipt, retry and final delivery produce correct periods, balances and outstanding units. | Pending | Pending |
-| AT-05 Isolate companies | Pending | A foreign order cannot be read or changed. No foreign details appear. | Pending | Pending |
+| AT-01 Weekly review | Simulated: "Show which products need reordering after approved incoming stock." Karachi seed | Rank reorders after approved incoming stock, including threshold and empty-result cases. | 2026-12-22, manager (Roza, ChatGPT; Ben, claude.ai): only A101, 18 units, PKR 2,222.10, matching the [oracle](verification/oracle.md). Empty list not run on a host | Pass (list); empty case pending |
+| AT-02 Resume draft | Simulated: "Resume my private draft in a new conversation." | Resume in a new chat. Another user cannot read or replace the draft. | 2026-12-22: draft read in a new chat on both hosts (version 0). Another user and a stale version are refused in `test/inventory.test.ts` | Pass (automated); host test with a second user pending |
+| AT-03 Approve purchase | Simulated: "Staff must not approve; the manager sees the exact total." | Refuse staff approval. Show the manager an exact total and authorize once after confirmation. | Automated staging run: staff approval denied, manager confirmed PKR 2,222.10 once. Host accounts are both managers | Pass (automated); staff host test pending |
+| AT-04 Receive delivery | Simulated: "Partial delivery near month-end, retry, then the remainder." | A month-end partial receipt, retry and final delivery produce correct periods, balances and outstanding units. | Automated staging run: a 10-unit replay left 14 on hand and 8 outstanding; the last 8 gave 22 and nothing outstanding. Karachi periods matched the oracle | Pass (automated); host run pending |
+| AT-05 Isolate companies | Simulated: "Try to read or change another company's order." | A foreign order cannot be read or changed. No foreign details appear. | 2026-12-22: PO-900 shown only to Ben (Lahore); Roza (Karachi) got nothing. Restricted-role probe matched 0 rows; cross-tenant tests pass | Pass |
 
 ## Engineering evidence outside the simulation
 
@@ -130,9 +130,10 @@ On 2026-12-20 the FDE confirmed that the ChatGPT account roza represents Karachi
 
 ## Later live demo and client decision
 
-The FDE reported a ChatGPT stock lookup problem on December 20. Host discovery reached staging, but the requested A100 lookup has no confirmed host tool result. Keep the pilot on hold until the [host investigation](VERIFICATION.md#host-integration-investigation-on-2026-12-20) is resolved. This report records technical friction separately from simulated business feedback.
+The December 20 ChatGPT problem ("No tools available") was found and fixed on 2026-12-22: a Unicode regex in one input schema could not be imported by ChatGPT ([root cause](VERIFICATION.md#chatgpt-tool-availability-root-cause-and-fix-2026-12-22)). After the fix, the live demo ran in both hosts. **There was no external participant.** I (the FDE) played the Karachi Traders manager against the simulated client, so the notes below are my observations, not a client's words.
 
-- Date, participant role, client application and tested version — Pending.
-- What worked, friction and feedback in the participant's words — Pending.
-- For each test record pass or fail after the trial. Preserve the original result, change requested, responsible person, retest date and verdict — Pending.
-- Acceptance decision, conditions and next check-in — Pending.
+- **Date, role, application and version:** 2026-12-22, manager role, ChatGPT (Roza, Karachi) and claude.ai (Ben, Lahore), staging `7a35a9e6`. Demo video: https://youtu.be/af_PfKuAEdI
+- **What worked:** the stock table, reorder review with the private draft, purchase-order list and card, and the dashboard rendered as widgets in both hosts. The money and counts matched my oracle to the paisa.
+- **Friction:** ChatGPT returned the full stock table and filtered it in the text instead of passing `zero_only` (E02, E03 partial). ChatGPT refused the foreign-order request without calling a tool, which is safe but shows that the host model, not only the server, shapes the answer.
+- **Per test:** AT-01 pass (list), AT-05 pass, AT-02 to AT-04 pass in the automated staging run only. The original results stay in the register above. Change requested: sharpen the `get_stock_levels` description. Owner: me. Retest: the next fixture refresh.
+- **Acceptance decision:** **accepted for a pilot with conditions** (my FDE decision for the simulation, not a client signature). Conditions: run AT-02 to AT-04 on a host with a staff user and a fresh fixture, and run the empty-list and tie cases before a real client is invoiced. No payment was taken or promised.

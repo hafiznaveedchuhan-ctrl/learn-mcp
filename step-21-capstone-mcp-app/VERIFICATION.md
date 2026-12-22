@@ -1,15 +1,15 @@
-﻿# Stockroom Inventory verification | 2026-12-19
+﻿# Stockroom Inventory verification | updated 2026-12-22
 
-Release decision: PENDING
+Release decision: **staging accepted for the pilot** (FDE decision, 2026-12-22); production approved but not deployed yet.
 
-Uncommitted local working tree. Staging only. No Step 21 tag or verified release commit. Recheck the release revision after human review. Karachi Traders is a simulation. [CLIENT.md](CLIENT.md) records scenario inputs separately from results.
+Tagged `step-21-done`. Graded on staging, version `7a35a9e6`. Karachi Traders is a simulation. [CLIENT.md](CLIENT.md) records scenario inputs separately from results.
 
 | Level | Run and observed result | Remaining gate |
 |---|---|---|
 | 1. Source | Local npm run typecheck generated Worker types and checked Worker and React projects. npm run build completed. Architecture, static security and evaluation definition checks passed. | Learner diff review, remote CI and mapping to the tagged revision. |
 | 2. Automated | 14/14 Workers Vitest tests passed locally on December 20, including the SDK read-only connection. Separate in-memory PostgreSQL assertions passed under the restricted role. The 25 evaluation definitions validated without model calls. | Real concurrent-session load tests, remote CI and the three live client evaluations. |
 | 3. Running app | Local headless Chrome smoke passed with a simulated MCP Apps host. On 2026-12-22 the agent drove **real claude.ai and real ChatGPT** in Chrome against staging `7a35a9e6`: all four widget screens (stock table, reorder review and private draft, purchase order, dashboard) rendered in both hosts, each call confirmed in Workers telemetry. See [Real host runs](#real-host-runs-2026-12-22), [claude.png](claude.png) and [chatgpt.png](chatgpt.png). | Claude Desktop, and the staff and write cases with a staff user. |
-| 4. Business | Pending. No independent answers or comparisons recorded. | The learner selects cases from the acceptance tests and completes [the oracle](verification/oracle.md). Compare MCP and browser output. Review mismatches with the learner before modifying code. |
+| 4. Business | [Oracle](verification/oracle.md): five cases taken from acceptance tests AT-01, AT-03, AT-04 and AT-05, with answers worked out by hand from `db/seed.sql` before comparing. A101 18 units, PKR 2,222.10 per order and PKR 4,444.20 approved in December (PKT) matched the MCP and host results to the paisa. PO-900 was not disclosed to Karachi. No mismatches, so no code changed. | The tie order, the month-end receipt and the empty list on a host need a fresh fixture. |
 
 ## Staging infrastructure verification
 
@@ -186,6 +186,6 @@ The first local database run exposed an ambiguous SKU in the supplier join. Qual
 
 ## Evidence still required
 
-Done on 2026-12-22: four widget screens in each of claude.ai and ChatGPT, with dates, the release identifier and telemetry (above). Still to do: MCP Inspector, a staging rollback rehearsal, Claude Desktop, and the staff and write prompts (E01, E04, E05, E07, E09 to E21, E23) with a staff user and an independent fixture. The FDE must supply independent oracle answers, actual client or classmate interview evidence, trial results and feedback, required reading and reflection, demo and project defence. Simulation alone cannot satisfy these gates.
+Done on 2026-12-22: four widget screens in each of claude.ai and ChatGPT, with dates, the release identifier and telemetry (above). Still to do: MCP Inspector, a staging rollback rehearsal, Claude Desktop, and the staff and write prompts (E01, E04, E05, E07, E09 to E21, E23) with a staff user and an independent fixture. Done since: the oracle (level 4), FDE-run acceptance and demo feedback in [CLIENT.md](CLIENT.md), the required reading and reflection, the demo video (https://youtu.be/af_PfKuAEdI) and the project defence (https://youtu.be/GKVZEujRRLE). Still open: a real client or classmate interview and trial; the simulation does not replace them.
 
 
