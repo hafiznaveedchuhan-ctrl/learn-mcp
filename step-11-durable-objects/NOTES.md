@@ -33,11 +33,12 @@ https://learn-mcp-step-11.hafiznaveedchuhan.workers.dev/mcp
 
 ## Client support (live)
 - **ChatGPT** (Rosa, shared tier): draft built over several messages, an order submitted (SO-2026-0101), rate limit hit: 20 calls succeeded, 5 rejected with a retry time. See `chatgpt.png`.
-- **Claude** (Ben, enterprise tier): connected, playbook updated (500,000 PKR target), draft started with `add_to_draft`. See `claude.png`. The multi-message draft, submit and rate limit are shown in ChatGPT only (`chatgpt.png`); there is no Claude screenshot of them.
+- **Claude** (Ben, enterprise tier): connected, playbook updated (500,000 PKR target), draft started with `add_to_draft`. Rerun in claude.ai on 2026-12-22: a draft built over three messages (4 Basmati Rice 5kg, then 2 Cooking Oil 5L) and submitted as **SO-2026-0101**, total 12,300 (7,400 + 4,900). Then 25 `add_to_draft` calls in a row: **20 succeeded, 5 refused** (calls 21 to 25) with "Rate limit reached: at most 20 write calls per user per 60 seconds. Try again in 23 second(s) … add_to_draft changed nothing." See the lower half of `claude.png` and [claude-2-submit-ratelimit.png](claude-2-submit-ratelimit.png).
+- Both hosts show order number SO-2026-0101 because they are two different companies: Ben's enterprise company has its own dedicated database and Rosa's company is on the shared tier, so neither sees the other's order.
 
 ## Honest notes and gaps
 - No tool sets a draft's customer on its own. The customer is set only with `add_to_draft`, so in ChatGPT the draft had to be cleared and rebuilt to attach Lahore Mart.
-- The ChatGPT order SO-2026-0101 came from a one-line draft. The multi-message draft was built but not yet submitted.
+- The ChatGPT order SO-2026-0101 came from a one-line draft; the multi-message draft submit is shown in Claude (above). The Claude rate-limit run left 20 test lines in Ben's draft, which expires on its own after 24 hours untouched.
 - During the ChatGPT rate-limit test, the client also hit its own limit ("Code Mode exceeded the maximum number of tool calls"). The server's rejections are shown in the result table.
 - `scripts/create-hyperdrive.ts` always created both configs. Claude added an `--only <name>` flag so only the missing enterprise config was created, with no duplicate.
 - Migration 0013 was also applied to the shared dev branch (`step-08-dev`). It only adds a column.
