@@ -1,0 +1,65 @@
+name: Step 21 Inventory
+on:
+  push:
+    paths: ['step-21-capstone-mcp-app/**', '.github/workflows/step-21.yml']
+  pull_request:
+    paths: ['step-21-capstone-mcp-app/**', '.github/workflows/step-21.yml']
+  workflow_dispatch:
+    inputs:
+      target:
+        type: choice
+        options: [checks, staging, production]
+        default: checks
+        required: true
+permissions:
+  contents: read
+defaults:
+  run:
+    working-directory: step-21-capstone-mcp-app
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - run: npm run typecheck
+      - run: bash scripts/check-architecture.sh && npm run check:security
+      - run: npm run check:evals
+      - run: npm test
+      - run: npm run test:db
+      - run: npm run test:widgets
+      - run: npm run build
+  release:
+    needs: check
+    if: github.event_name == 'workflow_dispatch' && inputs.target != 'checks' && github.ref_name == github.event.repository.default_branch
+    runs-on: ubuntu-latest
+    environment: step-21-${{ inputs.target }}
+    concurrency: inventory-${{ inputs.target }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm ci
+      - name: Deploy approved environment
+        env:
+          TARGET: ${{ inputs.target }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          PROD_D1_ID: ${{ vars.PROD_D1_ID }}
+          STAGING_D1_ID: ${{ vars.STAGING_D1_ID }}
+          PROD_HD_ID: ${{ vars.PROD_HD_ID }}
+          STAGING_HD_ID: ${{ vars.STAGING_HD_ID }}
+        run: |
+          if [ "$TARGET" = staging ]; then npm run deploy:staging; else npm run deploy; fi
+      - name: Verify protected endpoint
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          worker=learn-mcp-step-21
+          if [ "$TARGET" = staging ]; then worker="$worker-staging"; fi
+          test "$(curl -sS -X POST -o /dev/null -w '%{http_code}' "https://$worker.hafiznaveedchuhan.workers.dev/mcp")" = 401

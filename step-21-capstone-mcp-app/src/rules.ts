@@ -10,9 +10,14 @@ const label = z
   .trim()
   .min(1)
   .max(80)
-  .regex(/^[\p{L}\p{N} ._&-]+$/u);
+  // Checked in code, not as a JSON Schema "pattern": ChatGPT imports a tool
+  // list with a Python-style regex engine, which cannot compile \p{L}, and then
+  // shows "No tools available" (step 21 VERIFICATION.md). Same rule, same error.
+  .refine((s) => /^[\p{L}\p{N} ._&-]+$/u.test(s), {
+    message: "Use letters, digits, spaces and . _ & - only.",
+  });
 const number = z.int().min(0).max(1000000),
-  units = number.positive(),
+  units = z.int().min(1).max(1000000),
   reason = z.string().trim().min(2).max(240);
 const page = { offset: z.int().min(0).max(100000).default(0) };
 const range = { from: z.iso.date().optional(), until: z.iso.date().optional() };
@@ -28,7 +33,7 @@ export const inputs = {
   set_supplier_product: {
     ...supplier,
     sku,
-    price_paisa: z.int().positive().max(10000000),
+    price_paisa: z.int().min(1).max(10000000),
     minimum: units,
     pack: units,
     lead_days: number,

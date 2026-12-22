@@ -1,6 +1,23 @@
 # Stockroom Inventory | Architecture and requirement coverage
 
-Design and verification targets. The [client register](CLIENT.md) identifies assumptions A1–A7. The [implementation plan](STEP-21-IMPLEMENTATION-PLAN.txt) defines BR-01–BR-11 and E01–E25. These are test targets. See VERIFICATION.md for actual evidence.
+Design and verification targets. The [client register](CLIENT.md) identifies assumptions A1–A7. Business rules BR-01–BR-11 are listed below; evaluation cases E01–E25 are in [evals/prompts.json](evals/prompts.json). These are test targets. See VERIFICATION.md for actual evidence.
+
+
+## Business rules
+
+| ID | Rule |
+| --- | --- |
+| BR-01 | Managers maintain unique company-specific SKUs and ordering rules. |
+| BR-02 | Every change in on-hand stock has a traceable ledger entry. |
+| BR-03 | Low-stock recommendations follow the agreed threshold and pack rules. |
+| BR-04 | Staff can find suppliers, current prices and structured terms. |
+| BR-05 | Private drafts resume across sessions without losing newer edits. |
+| BR-06 | Only managers can approve, reject or close purchase orders. |
+| BR-07 | Partial and final receipts increase stock exactly once. |
+| BR-08 | Only managers can correct stock, with a confirmed reason. |
+| BR-09 | Dashboard totals reconcile to the ledger and purchase records. |
+| BR-10 | Companies never see or modify one another's data. |
+| BR-11 | Core journeys work through Claude and ChatGPT. |
 
 ## Request flow
 

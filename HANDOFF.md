@@ -1,6 +1,57 @@
-# HANDOFF: learn-mcp progress (read this first in every new session)
+# Step 21 handoff — Stockroom Inventory
 
-Last updated: 2026-12-05. Written at the end of the step 04 session, before starting step 05.
+**Paused on December 20, 2026. Release decision pending.** Wait for the FDE to resume. ChatGPT is the priority. Claude web and Desktop are deferred and the Lahore diagnostic is stopped. Leave production and earlier steps untouched. Do not commit, push or tag. Obtain approval before incurring additional charges.
+
+**Resume point.** The staging tool catalog changed after the last failed ChatGPT prompt. The next evidence needed is the tool list imported by ChatGPT after a metadata refresh. No refresh result has been recorded. Do not repeat the A100 prompt or the Karachi SDK diagnostic just to reproduce the same evidence.
+
+## Completed work and scope
+
+- Work lives in [step-21-capstone-mcp-app](step-21-capstone-mcp-app/). Read the [approved plan](step-21-capstone-mcp-app/STEP-21-IMPLEMENTATION-PLAN.txt), [NOTES](step-21-capstone-mcp-app/NOTES.md) and [verification record](step-21-capstone-mcp-app/VERIFICATION.md) before resuming. The working tree has no verified release commit or Step 21 tag.
+- Implemented 23 MCP tools and four React MCP Apps screens for stock, private reorder drafts, purchase orders and reporting. The Worker also provides text results, supplier terms and a weekly stock review. Reorder calculations include only outstanding approved incoming quantities. Receipts support partial delivery and safe retries.
+- Better Auth uses D1 for authentication and current membership checks. The verified token selects the company. Durable Objects isolate private drafts. Neon uses transaction-local tenant context and forced row-level security on 11 business tables. Preserve these controls. Never use host credentials to replay a request.
+- [CLIENT.md](step-21-capstone-mcp-app/CLIENT.md) records fictional Karachi Traders discovery. The baseline, targets and proposed prices are simulated. No real interview, commercial agreement, human oracle or acceptance decision has been verified.
+
+## Last confirmed staging deployment
+
+| Item | Recorded evidence |
+|---|---|
+| Worker | `learn-mcp-step-21-staging` at [the staging MCP endpoint](https://learn-mcp-step-21-staging.hafiznaveedchuhan.workers.dev/mcp) |
+| Active at last deployment check | `03cb5753-0874-486c-8f3b-ce671fa49bba`, 100% staging traffic from December 20 at 09:01:56 PKT |
+| Previous staging version | `af237d9a-8b81-40d0-9842-766a8a441cd1`. This version fixed the PKR display rounding and was used for the authenticated diagnostics. |
+| Isolated storage | D1 `learn-mcp-step-21-staging-auth` with three migrations. Hyperdrive `learn-mcp-step-21-staging-db` with query caching disabled. Neon project `learn-mcp-step-21-staging`, branch `step-21-staging`, database `inventory`. |
+| Latest change | [Server registration](step-21-capstone-mcp-app/src/server.ts) now advertises OAuth requirements under `_meta.securitySchemes` for all 23 tools. Enforcement, tenant boundaries and inventory data were unchanged. |
+
+## Verified checks and their limits
+
+- **Local regression on the metadata change.** All 14 Worker tests passed, including serialized scope declarations, 16 tool-to-widget associations, SDK discovery, read-only results, scope refusal and isolation. TypeScript, architecture, static security, PostgreSQL checks, all 25 prompt definitions and simulated Chrome widget checks passed. A form-encoded OAuth body warning persisted.
+- **Earlier staging evidence.** Synthetic OAuth users exercised private drafts, staff denial, foreign-order isolation, approval, rejection, partial receipt replay, issues, corrections and monthly reporting. Chrome rendered four deployed resources in a test host. The images under `verification/browser/` are harness evidence only.
+- **Named tenant checks before the metadata change.** The Karachi manager's read-only SDK session returned A100 on hand 4, incoming 18, position 22, a matching dashboard and four UI resources. Restricted database checks showed Lahore A100 on hand 77 and PO-900 visible only in Lahore. The Lahore SDK attempt timed out and later attempts failed the organization check before inventory calls. Do not resume them during the ChatGPT investigation.
+- **After deployment.** Anonymous MCP returned 401 with the expected challenge. Both OAuth discovery documents returned 200 and S256 was advertised. There is no confirmed authenticated ChatGPT tool execution or widget capture on this version. The earlier SDK result cannot establish host success.
+
+## ChatGPT failure record
+
+All times below are December 20, 2026, Asia/Karachi. The [detailed timeline](step-21-capstone-mcp-app/VERIFICATION.md#host-integration-investigation-on-2026-12-20) includes request IDs.
+
+1. At 07:47:22 the OpenAI client sent `server/discover` and `tools/list` over MCP 2026-07-28. Both returned HTTP 200. The response bodies and ChatGPT's imported catalog were unavailable in telemetry.
+2. The FDE reported that ChatGPT could not show stock. After explicitly selecting the plugin, ChatGPT again reported unavailable inventory tools. The request was “How many A100 units do we have right now? Show me the stock table.” No new staging `/mcp` request appeared between 08:44 and 08:58. The 08:39 stock and dashboard successes came from the separate SDK diagnostic.
+3. The ChatGPT grant matched the Karachi manager membership and staging resource and included read access. The local serialized catalog omitted per-tool OAuth declarations. That omission was corrected in the 09:01 deployment. The last recorded check at 09:02:45 showed no new OpenAI discovery or invocation in the five-minute window.
+4. An independent clean browser encountered a verification challenge on chatgpt.com. That HTTP 403 came from the host website and provides no evidence of a Worker authorization failure.
+
+**Unresolved hypotheses.** Stale or rejected catalog metadata, tool enablement, workspace restrictions or host-side tool selection may explain the failure. The missing OAuth declarations were confirmed. Their causal role remains unknown. A valid refresh grant alone does not prove successful access-token refresh or a successful tool call.
+
+## Next steps when the FDE resumes
+
+1. **Only immediate manual action.** In ChatGPT Plugins, open the existing Stockroom Inventory Staging connection and select **Refresh** once. Record the PKT time and whether `get_stock_levels`, `get_inventory_dashboard` and `get_reorder_suggestions` appear. If Refresh is missing or fails, capture the settings page or exact error with private details cropped out. Leave the connection in place.
+2. **Agent check.** Correlate that timestamp with the staging Worker version, OpenAI user agent, discovery methods, HTTP status and request IDs using [OBSERVABILITY.md](step-21-capstone-mcp-app/OBSERVABILITY.md). Separate discovery, tool execution and rendering. If no request arrives, inspect installation and workspace permissions. If a request fails, investigate the observed status or JSON-RPC error before changing code.
+3. **After new evidence.** Use the [ChatGPT run sheet](step-21-capstone-mcp-app/evals/CHATGPT.md). Verify the A100 read and capture working stock, pending-purchase and dashboard widgets in ChatGPT. Record sanitized screenshots and tool outcomes in [results.md](step-21-capstone-mcp-app/evals/results.md). Current counts are **0/25 scored ChatGPT cases and 0/3 confirmed ChatGPT widget captures**. The two failed manager reproductions are unscored because E03 requires staff.
+4. **Remaining gates.** Four manager reads can run once tools are available. Three manager write cases require isolated fixtures and 18 staff cases require verified staff access. Preserve the named fixtures. Keep both Claude evaluations pending. Remote CI, rollback rehearsal, the FDE-owned oracle, client trial and acceptance, reflection, demo and defence remain open. Production requires separate authorization.
+
+---
+
+<details>
+<summary>Historical handoff from December 5, 2026 — Steps 04 and 05</summary>
+
+The following notes preserve the old workflow for reference. They are not current instructions for Step 21. In particular, do not run the historical deployment, migration or Git checklist for this paused task.
 
 ## 0. Who and where
 
@@ -236,3 +287,4 @@ Step 05 is not a milestone, so no defence video is needed. The next milestone is
    - first line: the `/mcp` URL;
    - then the four questions and the Reflection.
 5. In GitHub Desktop: review the diff, commit, tag `step-NN-done`, push origin, then submit or update the form.
+</details>

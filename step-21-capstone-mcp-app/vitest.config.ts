@@ -14,7 +14,7 @@ export default defineConfig({
           HYPERDRIVE:
             "postgres://local:" +
             randomBytes(16).toString("hex") +
-            "@127.0.0.1:54721/postgres",
+            "@127.0.0.1:45432/postgres",
         },
         compatibilityDate: "2026-12-04",
         bindings: {

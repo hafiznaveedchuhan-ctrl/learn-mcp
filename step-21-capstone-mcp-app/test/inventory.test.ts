@@ -72,15 +72,29 @@ describe("two companies over OAuth and MCP", () => {
     expect(list.result?.tools.map((t) => t.name).sort()).toEqual(
       Object.keys(inputs).sort(),
     );
-    for (const tool of list.result!.tools) {
-      const scopes = ["stockroom:read"];
-      if (managers.has(tool.name)) scopes.push("stockroom:admin");
-      else if (!isRead(tool.name)) scopes.push("stockroom:write");
-      expect(tool._meta?.securitySchemes, tool.name).toEqual([
-        { type: "oauth2", scopes },
-      ]);
+    // Step 20 shape, which ChatGPT calls: scopes are enforced on the server
+    // (scopeChallenge, tested below), not advertised per tool.
+    for (const tool of list.result!.tools)
+      expect(tool._meta?.securitySchemes, tool.name).toBeUndefined();
+    // Hosts import these schemas as they are. Step 19 and 20 (which work in
+    // ChatGPT) have only flat schemas; a recursive $ref/$defs schema is the
+    // one structural difference, so every tool must stay flat.
+    for (const tool of list.result!.tools as unknown as Array<Record<string, unknown> & { name: string }>) {
+      for (const key of ["inputSchema", "outputSchema"]) {
+        const text = JSON.stringify(tool[key] ?? {});
+        expect(text, tool.name + " " + key).not.toMatch(/"\$ref"|"\$defs"|"propertyNames"/);
+        // A pattern with \p{...} cannot be compiled by a Python-style regex
+        // engine, and exclusiveMinimum never appears in step 20's working list.
+        expect(text, tool.name + " " + key).not.toMatch(/\\\\p\{|"exclusiveMinimum"/);
+      }
     }
     expect(list.result!.tools.filter((t) => t._meta?.ui)).toHaveLength(16);
+    // registerAppTool, as in step 20: widget tools also carry the legacy key.
+    for (const tool of list.result!.tools as unknown as Array<{ name: string; title?: string; _meta?: Record<string, unknown> }>) {
+      expect(tool.title, tool.name).toBeTruthy();
+      const ui = tool._meta?.ui as { resourceUri?: string } | undefined;
+      if (ui) expect(tool._meta?.["ui/resourceUri"], tool.name).toBe(ui.resourceUri);
+    }
     for (const [name, screen] of [
       ["get_stock_levels", "stock"],
       ["get_inventory_dashboard", "dashboard"],
@@ -180,7 +194,7 @@ describe("two companies over OAuth and MCP", () => {
       await client.close();
     }
   });
-  it("isolates users, companies and stale writes", async () => {
+  it("cross-tenant isolation: users, companies and stale writes", async () => {
     const args = { sku: "A100", supplier: "Tea", units: 12, version: 0 };
     const result = await callTool(a.token, "set_draft_line", args);
     expect(result.result?.structuredContent?.rows).toMatchObject([
